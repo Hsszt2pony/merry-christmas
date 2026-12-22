@@ -1,0 +1,511 @@
+/* 全部 GLSL。没有一张贴图素材：天空、极光、雪、冰、灯都在这里算出来。 */
+(function () {
+  'use strict';
+  const S = {};
+
+  const NOISE = `
+float h11(float p){ p=fract(p*.1031); p*=p+33.33; p*=p+p; return fract(p); }
+float h21(vec2 p){ vec3 q=fract(vec3(p.xyx)*.1031); q+=dot(q,q.yzx+33.33); return fract((q.x+q.y)*q.z); }
+vec2 h22(vec2 p){ vec3 q=fract(vec3(p.xyx)*vec3(.1031,.1030,.0973)); q+=dot(q,q.yzx+33.33); return fract((q.xx+q.yz)*q.zy); }
+vec3 h31(float p){ vec3 q=fract(vec3(p)*vec3(.1031,.1030,.0973)); q+=dot(q,q.yzx+33.33); return fract((q.xxy+q.yzz)*q.zyx); }
+float vn(vec2 p){ vec2 i=floor(p),f=fract(p); f=f*f*(3.-2.*f); return mix(mix(h21(i),h21(i+vec2(1,0)),f.x),mix(h21(i+vec2(0,1)),h21(i+vec2(1,1)),f.x),f.y); }
+float fbm(vec2 p){ float s=0.,a=.5; for(int i=0;i<4;i++){ s+=a*vn(p); p=mat2(1.6,1.2,-1.2,1.6)*p; a*=.5; } return s; }
+`;
+
+  /* 场景公用：相机、灯光、雾。所有物体共享同一套光。 */
+  const SCENE = NOISE + `
+uniform vec3 uCam; uniform float uTime;
+uniform vec3 uMoon, uTreeCol, uAurCol, uFlash;
+uniform vec4 uTreeL;            // 树上三段灯 + 树顶星的亮度
+uniform vec4 uCab[7];           // 小屋：位置 + 亮度
+uniform vec4 uPulse;            // 光环：xz、半径、强度
+uniform vec3 uPulseCol;
+uniform sampler2D uAur;
+const float PI=3.14159265;
+
+vec3 skyBase(vec3 d){
+  float y=max(d.y,0.);
+  vec3 c=mix(vec3(.021,.042,.092),vec3(.0030,.0075,.025),pow(y,.40));
+  c+=vec3(.034,.020,.034)*exp(-y*10.);                        // 地平线上一点紫
+  float m=max(dot(d,uMoon),0.);
+  c+=vec3(.10,.14,.21)*(pow(m,9.)*.16+pow(m,90.)*.42);       // 月晕
+  c+=uFlash*(.25+.5*exp(-y*3.));
+  return c;
+}
+vec3 aurora(vec3 d){
+  if(d.y<.005) return vec3(0);
+  return texture(uAur,vec2(clamp(atan(d.x,-d.z)/3.4+.5,0.,1.),sqrt(d.y))).rgb;
+}
+vec3 fog(vec3 c,vec3 p){
+  vec3 v=p-uCam; float l=length(v); vec3 d=v/l;
+  float a=1.-exp(-l*.0034-l*.0048*exp(-max(p.y,0.)*.05));
+  vec3 f=skyBase(normalize(vec3(d.x,max(d.y,.015),d.z)))+uAurCol*.012;
+  return mix(c,f,clamp(a,0.,1.));
+}
+/* 地面以上任何一点收到的光 */
+vec3 lightAt(vec3 p,vec3 n,float sh){
+  vec3 c=mix(vec3(.006,.011,.026),vec3(.017,.033,.076),n.y*.5+.5)+uAurCol*.020*(n.y*.5+.5);
+  c+=uFlash*(.6+.4*n.y);
+  c+=vec3(.34,.44,.62)*max(dot(n,uMoon),0.)*sh;
+  for(int i=0;i<3;i++){
+    vec3 L=vec3(0.,2.2+2.6*float(i),-1.)-p; float r2=dot(L,L);
+    c+=uTreeCol*uTreeL[i]*(max(dot(n,L)/sqrt(r2),0.)*.8+.2)*9./(3.+r2);
+  }
+  vec3 S=vec3(0.,11.1,-1.)-p; float s2=dot(S,S);
+  c+=vec3(.75,.88,1.)*uTreeL.w*(max(dot(n,S)/sqrt(s2),0.)*.8+.2)*9./(6.+s2);
+  for(int i=0;i<7;i++){
+    vec3 L=uCab[i].xyz-p; float r2=dot(L,L);
+    c+=vec3(1.,.50,.17)*uCab[i].w*(max(dot(n,L)/sqrt(r2),0.)*.75+.25)*2.6/(1.2+r2);
+  }
+  float d=length(p.xz-uPulse.xy)-uPulse.z;
+  c+=uPulseCol*uPulse.w*exp(-d*d*.55)*(.35+.65*n.y);
+  return c;
+}
+`;
+
+  /* ---------- 极光：在天顶坐标里沿视线走 34 步，叠出光帘 ---------- */
+  S.aurora = NOISE + `
+uniform float uTime; uniform vec3 uA,uB; uniform float uGain; uniform int uN;
+float curtain(vec2 p){
+  vec2 q=p; 
+  q+=1.35*vec2(vn(p*.55+uTime*.030),vn(p*.55+7.7-uTime*.024))-.67;
+  q+=.42*vec2(vn(p*1.7-uTime*.05),vn(p*1.7+3.1+uTime*.045))-.21;
+  float a=1.-abs(2.*vn(q*vec2(.55,.92)+vec2(0.,3.))-1.);
+  float b=1.-abs(2.*vn(q*vec2(.8,1.25)+vec2(9.,uTime*.02))-1.);
+  return pow(a,22.)*1.3+pow(b,30.)*.8;
+}
+void main(){
+  float az=(uv.x-.5)*3.4, y=uv.y*uv.y; y=max(y,.004);
+  float c=sqrt(max(0.,1.-y*y));
+  vec3 d=vec3(sin(az)*c,y,-cos(az)*c);
+  vec3 s=vec3(0); float j=h21(gl_FragCoord.xy+fract(uTime)*17.);
+  for(int i=0;i<uN;i++){
+    float k=(float(i)+j)/float(uN);
+    float h=.80+.62*k;
+    vec2 p=d.xz*(h/(y+.11))*1.25+vec2(.4,1.2);
+    float ray=.10+1.5*pow(vn(p*11.+uTime*.10),1.6)+.55*mix(.5,vn(p*27.-uTime*.16),smoothstep(.12,.45,y));
+    float v=curtain(p)*ray*smoothstep(0.,.07,k)*exp(-k*3.1);
+    s+=mix(mix(uA,vec3(dot(uA,vec3(.33))),.22),uB,smoothstep(.02,.55,k))*v;
+  }
+  s*=uGain*(34./float(uN))*.17*smoothstep(.02,.24,y)*(.35+.65*smoothstep(1.02,.35,y));
+  s*=.25+.75*smoothstep(-.35,.65,cos(az-.25));
+  o=vec4(s,1.);
+}`;
+
+  /* ---------- 天空 ---------- */
+  S.skyV = `layout(location=0) in vec2 a; uniform vec3 uR,uU,uF; uniform vec4 uLens; out vec3 rd;
+void main(){ vec2 q=(a+uLens.zw)*uLens.xy; rd=uF+uR*q.x+uU*q.y; gl_Position=vec4(a,.99999,1.); }`;
+  S.skyF = SCENE + `in vec3 rd; out vec4 o; uniform float uStars;
+void main(){
+  vec3 d=normalize(rd);
+  vec3 c=skyBase(d);
+  vec3 au=aurora(d);
+  // 星星：把方向投到立方体面上取格子
+  vec3 A=abs(d); vec2 q; float f;
+  if(A.x>A.y&&A.x>A.z){ q=d.yz/A.x; f=1.+step(0.,d.x); } else if(A.y>A.z){ q=d.xz/A.y; f=3.+step(0.,d.y); } else { q=d.xy/A.z; f=5.+step(0.,d.z); }
+  float st=0.; vec3 sc=vec3(0);
+  for(int L=0;L<2;L++){
+    float g=L==0?34.:95.; vec2 p=q*g+f*37.; vec2 i=floor(p),r=fract(p);
+    vec2 h=h22(i+float(L)*11.); float m=h21(i*1.7+4.);
+    float b=L==0?smoothstep(.80,1.,m):smoothstep(.72,1.,m)*.32;
+    float e=length(r-.2-h*.6)*(L==0?1.:.85);
+    float w=max(fwidth(p.x),.02);
+    float tw=.72+.28*sin(uTime*(1.2+3.*h.x)+h.y*40.);
+    sc+=mix(vec3(.72,.84,1.),vec3(1.,.85,.68),step(.8,h.y))*b*b*tw*smoothstep(w*1.6,0.,e)*1.9;
+  }
+  // 淡淡的银河
+  vec3 mw=normalize(vec3(.55,.35,.62)); float band=exp(-pow(dot(d,mw)*3.2,2.));
+  float dust=fbm(d.xz*4.+d.y*3.); c+=vec3(.020,.026,.044)*band*smoothstep(.25,.8,dust);
+  sc*=1.+band*.8;
+  c+=sc*uStars*smoothstep(.0,.22,d.y)*(1.-clamp(dot(au,vec3(.6)),0.,.7));
+  c+=au;
+  // 月亮
+  float m=dot(d,uMoon); float mr=acos(clamp(m,-1.,1.))/.021;
+  if(mr<1.4){
+    vec3 mx=normalize(cross(uMoon,vec3(0,1,0))),my=cross(mx,uMoon);
+    vec2 mp=vec2(dot(d,mx),dot(d,my))/.021;
+    float sea=smoothstep(.35,.75,fbm(mp*1.6+3.))*.42;
+    float lim=sqrt(max(0.,1.-mr*mr));
+    c+=vec3(1.,.95,.86)*2.5*(1.-sea)*(.55+.45*lim)*smoothstep(1.02,.96,mr);
+  }
+  o=vec4(c,1.);
+}`;
+
+  /* ---------- 雪地 / 雪山 ---------- */
+  S.groundV = `layout(location=0) in vec3 p; layout(location=1) in vec3 n; uniform mat4 uVP; out vec3 P,N;
+void main(){ P=p; N=n; gl_Position=uVP*vec4(p,1.); }`;
+  S.groundF = SCENE + `in vec3 P,N; out vec4 o; uniform sampler2D uShadow; uniform float uClip; uniform float uShadowR;
+void main(){
+  if(uClip>.5&&P.y<0.) discard;
+  float dist=length(P-uCam);
+  vec3 n=normalize(N);
+  float far=smoothstep(60.,130.,length(P.xz));
+  // 风吹出来的细纹
+  float e=.12; vec2 q=P.xz*vec2(1.1,2.3);
+  float a0=fbm(q),ax=fbm(q+vec2(e,0)),az=fbm(q+vec2(0,e));
+  n=normalize(n+vec3(a0-ax,0.,a0-az)/e*.16*smoothstep(70.,8.,dist));
+  vec2 su=P.xz/uShadowR*.5+.5; vec4 sm=texture(uShadow,su);
+  float edge=step(abs(P.x),uShadowR)*step(abs(P.z),uShadowR);
+  float sh=mix(1.,sm.r,edge), ao=mix(1.,sm.g,edge);
+  vec3 L=lightAt(P,n,sh);
+  // 远山：陡处露岩
+  float rock=smoothstep(.80,.60,n.y+.16*(fbm(P.xz*.09)-.5))*far;
+  vec3 alb=mix(vec3(.80,.86,.95),vec3(.10,.115,.15),rock);
+  vec3 c=alb*L*mix(.45,1.,ao);
+  // 雪粒闪光：只在正好反射到眼睛的格子里亮
+  if(dist<46.){
+    vec3 V=normalize(uCam-P); vec2 g=P.xz*26.; vec2 id=floor(g); vec3 h=h31(h21(id)*917.);
+    vec3 gn=normalize(n+(h-.5)*1.5); vec3 H=normalize(V+uMoon);
+    float s=pow(max(dot(gn,H),0.),220.)*sh*.8;
+    vec3 T=normalize(vec3(0.,5.,-1.)-P); s+=pow(max(dot(gn,normalize(V+T)),0.),160.)*uTreeL.y*.7;
+    vec2 r=fract(g)-.5; c+=vec3(1.,.96,.9)*s*smoothstep(.42,.1,length(r))*3.2*smoothstep(46.,10.,dist);
+  }
+  o=vec4(fog(c,P),1.);
+}`;
+
+  /* ---------- 冰湖：倒影 + 裂纹 + 浮雪 ---------- */
+  S.lakeV = `layout(location=0) in vec2 a; uniform mat4 uVP; out vec3 P; void main(){ P=vec3(a.x,0.,a.y); gl_Position=uVP*vec4(P,1.); }`;
+  S.lakeF = SCENE + `in vec3 P; out vec4 o; uniform sampler2D uRefl; uniform vec2 uRes; uniform sampler2D uShadow; uniform float uShadowR;
+float crack(vec2 p){ // 沃罗诺伊边缘
+  vec2 i=floor(p),f=fract(p); float a=9.,b=9.;
+  for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++){ vec2 g=vec2(x,y); vec2 r=g+h22(i+g)-f; float d=dot(r,r); if(d<a){b=a;a=d;}else if(d<b)b=d; }
+  return sqrt(b)-sqrt(a);
+}
+void main(){
+  vec3 V=normalize(uCam-P); float dist=length(uCam-P);
+  float e=.25; vec2 q=P.xz*.7; float n0=fbm(q);
+  vec2 w=vec2(n0-fbm(q+vec2(e,0)),n0-fbm(q+vec2(0,e)))/e;
+  vec3 n=normalize(vec3(w.x*.055,1.,w.y*.055));
+  float F=.03+.97*pow(1.-max(dot(V,n),0.),5.);
+  vec2 s=gl_FragCoord.xy/uRes; s+=w*vec2(.011,.020);
+  vec3 r=vec3(0); float tw=0.;
+  float jit=h21(gl_FragCoord.xy);
+  for(int i=0;i<7;i++){ float k=(float(i)+jit)/7.-.5; float g=exp(-k*k*5.);
+    r+=min(texture(uRefl,s+vec2(k*.004,k*.034)).rgb,vec3(6.))*g; tw+=g; }
+  r/=tw;
+  vec2 cp=P.xz*.23+.28*vec2(fbm(P.xz*.5),fbm(P.xz*.5+9.));
+  float c1=crack(cp), c2=crack(cp*2.7+5.);
+  float line=(1.-smoothstep(.0,.028+dist*.0007,c1))*.55+(1.-smoothstep(.0,.03+dist*.001,c2))*.16;
+  line*=smoothstep(60.,14.,dist);
+  vec2 su=P.xz/uShadowR*.5+.5; float sh=texture(uShadow,su).r;
+  vec3 L=lightAt(P,n,sh);
+  vec3 ice=vec3(.004,.012,.024)+vec3(.050,.095,.14)*L*(.4+.7*n0);
+  vec3 c=ice+vec3(.55,.70,.85)*L*line;
+  c+=r*clamp(F*1.15+.34,0.,1.);
+  // 薄薄的浮雪，越靠岸越多
+  vec2 el=(P.xz-vec2(0.,24.))/vec2(38.,21.5); float shore=smoothstep(.62,1.02,length(el)+.16*(fbm(P.xz*.35)-.5));
+  float drift=smoothstep(.55,.72,fbm(P.xz*vec2(.16,.42)+4.)+shore*.42);
+  c=mix(c,vec3(.78,.85,.95)*L,drift*.86);
+  o=vec4(fog(c,P),1.);
+}`;
+
+  /* ---------- 松林（实例化） ---------- */
+  S.pineV = SCENE + `
+layout(location=0) in vec3 p; layout(location=1) in vec3 n; layout(location=2) in vec4 I; layout(location=3) in vec2 J;
+uniform mat4 uVP; uniform float uClip; out vec3 C; out vec3 P; out float vSnow; 
+void main(){
+  float cs=cos(J.x),sn=sin(J.x); mat2 R=mat2(cs,sn,-sn,cs);
+  vec3 q=p; q.xz=R*q.xz; vec3 N=n; N.xz=R*N.xz;
+  float sway=sin(uTime*.7+I.x*.4+I.z*.3)*.012*p.y*p.y;
+  P=vec3(I.x,I.y,I.z)+vec3(q.x*J.y+sway,q.y,q.z*J.y)*I.w;
+  N=normalize(N);
+  float rim=length(p.xz);
+  vSnow=smoothstep(.12,.55,N.y+.25*(h21(vec2(I.x+p.y*9.,rim*7.+J.x))-.5));
+  vec3 L=lightAt(P,N,.55+.45*smoothstep(.0,.5,p.y));
+  vec3 g=mix(vec3(.030,.052,.052),vec3(.050,.078,.064),h11(I.x*3.1));
+  C=fog(mix(g,vec3(.74,.81,.92),vSnow*.9)*L*(.45+.55*smoothstep(0.,.35,rim+p.y*.2)),P);
+  gl_Position=uVP*vec4(P,1.);
+}`;
+  S.flatF = `in vec3 C; in vec3 P; out vec4 o; uniform float uClip; void main(){ if(uClip>.5&&P.y<0.) discard; o=vec4(C,1.); }`;
+
+  /* ---------- 小屋：m = 材质（0 木墙 1 雪顶 2 窗 3 石烟囱 4 门 5 礼盒 6 丝带） ---------- */
+  S.houseV = `layout(location=0) in vec3 p; layout(location=1) in vec3 n; layout(location=2) in vec4 m; uniform mat4 uVP;
+out vec3 P,N; out vec4 M; void main(){ P=p; N=n; M=m; gl_Position=uVP*vec4(p,1.); }`;
+  S.houseF = SCENE + `in vec3 P,N; in vec4 M; out vec4 o; uniform float uClip; uniform vec3 uGift[3];
+void main(){
+  if(uClip>.5&&P.y<0.) discard;
+  vec3 n=normalize(N); vec3 L=lightAt(P,n,.8); vec3 c; int m=int(M.x+.5);
+  if(m==0){ float b=fract(M.z*7.); float g=smoothstep(.0,.12,b)*smoothstep(1.,.88,b); c=vec3(.16,.085,.050)*(.55+.45*g)*(.8+.4*vn(vec2(M.y*5.,M.z*46.)))*L; }
+  else if(m==1){ c=vec3(.80,.87,.96)*L; }
+  else if(m==2){
+    vec2 q=M.yz; vec2 a=abs(q-.5); float bar=step(.035,a.x)*step(.035,a.y)*step(a.x,.44)*step(a.y,.44);
+    float glow=.62+.38*smoothstep(1.,.0,length(q-vec2(.5,.35)));
+    float fl=.9+.1*sin(uTime*(2.+M.w*3.)+M.w*30.)*sin(uTime*3.7+M.w*11.);
+    c=mix(vec3(.05,.025,.015)*2.,vec3(1.,.53,.17)*3.4*glow*fl,bar);
+  }
+  else if(m==3){ c=vec3(.12,.11,.12)*(.7+.5*h21(floor(P.xy*vec2(5.,8.))))*L; }
+  else if(m==7){ c=vec3(.012,.036,.022)*(L+uTreeCol*uTreeL.y*.25); }
+  else if(m==4){ c=vec3(.20,.05,.035)*L*(.7+.3*step(.1,fract(M.y*4.))); }
+  else if(m==5){ c=uGift[int(M.w+.5)]*L*1.1; }
+  else { c=vec3(1.,.86,.55)*L*1.25; }
+  o=vec4(fog(c,P),1.);
+}`;
+
+  /* ---------- 圣诞树：每根松针一个三角形 ---------- */
+  S.needleV = SCENE + `
+layout(location=0) in float vi; layout(location=1) in vec3 b; layout(location=2) in vec3 d; layout(location=3) in vec4 k; // k: 雪, 灯光A, 灯光B, 随机
+uniform mat4 uVP; uniform vec3 uColA,uColB; uniform float uWave; out vec3 C; out vec3 P;
+void main(){
+  float len=length(d); vec3 D=d/len; vec3 V=normalize(uCam-b);
+  vec3 s=normalize(cross(D,V)); float w=mix(.0125,.021,k.x);
+  vec3 q=b; float tip=0.;
+  if(vi<.5) q-=s*w; else if(vi<1.5) q+=s*w; else { q+=d; tip=1.; }
+  float amp=.010*length(b.xz-vec2(0.,-1.)); q.x+=sin(uTime*1.1+b.y*1.3+b.z)*amp; q.y+=sin(uTime*1.5+b.x*2.)*amp*.5;
+  vec3 N=normalize(vec3(b.x,1.1,b.z+1.)*vec3(.55,1.,.55)+D*.5);
+  float hy=(b.y-1.)/9.2; float on=smoothstep(uWave+.02,uWave-.08,1.-hy);
+  vec3 L=mix(vec3(.010,.018,.034),vec3(.050,.082,.150),N.y*.5+.5)+vec3(.22,.30,.46)*max(dot(N,uMoon),0.)+uFlash*.7;
+  vec3 warm=(uColA*k.y+uColB*k.z)*on;
+  float r2=length(b-vec3(0.,10.9,-1.)); L+=vec3(.6,.8,1.)*uTreeL.w*1.6/(1.+r2*r2*1.6);
+  float d2=length(b.xz-uPulse.xy)-uPulse.z; L+=uPulseCol*uPulse.w*exp(-d2*d2*.55)*.6;
+  vec3 g=mix(vec3(.020,.075,.044),vec3(.055,.140,.066),k.w)*(.6+.9*tip);
+  vec3 alb=mix(g,vec3(.80,.87,.96),k.x);
+  float depth=smoothstep(.0,1.,length(b.xz-vec2(0.,-1.))/(.25+3.3*(1.-hy)));
+  C=alb*(L*(.25+.75*depth)+warm*.50*(1.-.35*k.x));
+  C=fog(C,q); P=q; gl_Position=uVP*vec4(q,1.);
+}`;
+
+  /* 灯泡：HDR 小亮点 + 自带光晕 */
+  S.bulbV = SCENE + `
+layout(location=0) in vec2 c; layout(location=1) in vec4 b; layout(location=2) in vec4 k; // b: 位置+尺寸, k: 颜色类, 相位, 顺序, 类型(0 灯 1 星)
+uniform mat4 uVP; uniform vec3 uR,uU,uColA,uColB; uniform float uWave,uDim,uPx,uVil; out vec2 q; out vec3 C;
+void main(){
+  float hy=(b.y-1.)/9.2; float on=smoothstep(uWave+.01,uWave-.05,1.-hy);
+  float hot=exp(-pow((uWave-1.+hy-.05)*14.,2.))*step(uWave,1.35)*step(.002,uWave);
+  float tw=.62+.38*sin(uTime*(1.1+k.y*1.6)+k.y*37.); 
+  float chase=pow(.5+.5*sin(k.z*42.-uTime*1.7),8.);
+  vec3 col=k.x<.5?uColA:k.x<1.5?uColB:vec3(1.,.90,.74);
+  float I=on*(tw*.85+chase*1.4)+hot*5.;
+  float s=b.w; 
+  if(k.w>1.5){ I=(.7+.3*sin(uTime*(1.+k.y)+k.y*50.))*uVil; col=vec3(1.,.56,.20); }
+  else if(k.w>.5){ I=.55*uTreeL.w*(.9+.1*sin(uTime*2.)); col=vec3(.80,.91,1.); s*=1.; }
+  float dist=length(uCam-b.xyz); s=max(s,uPx*dist*1.7); if(k.w>1.5) s=max(s,uPx*dist*2.4);
+  C=col*I*uDim; q=c;
+  vec3 P=b.xyz+(uR*c.x+uU*c.y)*s*4.+normalize(uCam-b.xyz)*.18;
+  if(k.w>1.5) C/=max(uDim,.01); C*=exp(-dist*.004);
+  gl_Position=I<.004?vec4(2,2,2,1):uVP*vec4(P,1.);
+}`;
+  S.bulbF = `in vec2 q; in vec3 C; out vec4 o; void main(){ float r=length(q); if(r>1.) discard; float f=1.-r;
+  float core=smoothstep(.27,.15,r); o=vec4(C*(core*2.6+f*f*f*.24)+vec3(1.,.95,.88)*core*dot(C,vec3(.30)),0.); }`;
+
+  /* 彩球 */
+  S.ornV = `layout(location=0) in vec3 p; layout(location=1) in vec4 b; layout(location=2) in vec3 k; uniform mat4 uVP; uniform float uTime;
+out vec3 P,N; flat out vec3 K; void main(){ N=p; vec3 c=b.xyz; c.x+=sin(uTime*1.1+b.y*1.3+b.z)*.02; P=c+p*b.w; K=k; gl_Position=uVP*vec4(P,1.); }`;
+  S.ornF = SCENE + `in vec3 P,N; flat in vec3 K; out vec4 o; uniform vec3 uOrn[3]; uniform vec3 uColA,uColB; uniform float uWave;
+void main(){
+  vec3 n=normalize(N),V=normalize(uCam-P),R=reflect(-V,n);
+  float hy=(P.y-1.)/9.2; float on=smoothstep(uWave+.02,uWave-.08,1.-hy);
+  vec3 env=R.y>0.?skyBase(R)*2.+aurora(R)*1.6:lightAt(vec3(P.x,1.,P.z),vec3(0,1,0),1.)*.55;
+  // 反射里的小灯
+  vec2 g=vec2(atan(R.x,R.z)*4.,R.y*5.); vec2 i=floor(g); vec2 h=h22(i+K.y*31.);
+  env+=(h.x<.5?uColA:uColB)*on*smoothstep(.20,.05,length(fract(g)-.25-h*.5))*2.6;
+  float F=.32+.68*pow(1.-max(dot(n,V),0.),4.);
+  vec3 alb=uOrn[int(K.x+.5)];
+  vec3 c=alb*(lightAt(P,n,1.)*.55+uColA*on*.16)+env*mix(alb,vec3(1),F*.5)*F;
+  c+=vec3(1.,.97,.9)*pow(max(dot(R,uMoon),0.),180.)*2.2;
+  o=vec4(fog(c,P),1.);
+}`;
+
+  /* ---------- 雪花群：无状态粒子，位置 = f(种子, 时间)，绕着相机循环 ---------- */
+  S.snowV = SCENE + `
+layout(location=0) in vec2 c; layout(location=1) in vec4 s; layout(location=2) in vec4 k;
+uniform mat4 uVP; uniform vec3 uR,uU,uF,uOff; uniform vec4 uSplit; uniform float uFocus,uCoc,uSnowT,uGlow;
+out vec2 q; out vec4 K; out float vB; out vec3 L; out vec2 lp; flat out float A;
+uniform vec3 uBox; uniform vec4 uNear; // uNear: 前移距离, 尺寸倍数, 淡入, -
+#define BOX uBox
+void main(){
+  vec3 o=uOff; float sp=.65+.7*s.w; 
+  vec3 p=s.xyz*BOX+vec3(o.x*sp,-uSnowT*.75*sp+o.y,o.z*sp);
+  p.x+=sin(uSnowT*.55*sp+s.w*40.)*.5; p.z+=cos(uSnowT*.47*sp+s.x*40.)*.5;
+  p=(fract((p-uCam-uF*uNear.x)/BOX+.5)-.5)*BOX+uCam+uF*uNear.x;
+  float z=dot(p-uCam,uF); float vis=step(uSplit.x,z)*step(z,uSplit.y)*step(.06,p.y);
+  float r=mix(.026,.060,k.x*k.x)*uNear.y;
+  float coc=min(abs(1./z-1./uFocus)*uCoc,.35*r*30.)*z;   // 换算成该深度处的世界尺寸
+  float px=uSplit.z*z; float R=max(r,px*.75)+coc;
+  vB=clamp(coc/r,0.,40.);
+  A=min(1.,r/(px*.75))*(r*r)/((r+coc*.75)*(r+coc*.75));
+  // 每片雪自己翻滚
+  float an=uSnowT*(.5+k.y)+k.z*40., tl=.95*sin(uSnowT*(.35+k.w*.5)+k.w*20.);
+  float ca=cos(an),sa=sin(an); vec2 e=mat2(ca,sa,-sa,ca)*c;
+  float ct=mix(cos(tl),1.,clamp(vB*.6,0.,1.)), st=sin(tl);
+  vec3 P=p+(uR*e.x*ct+uU*e.y+uF*e.x*st*.5)*R;
+  q=c; lp=c*(R/r); K=k;
+  vec3 N=normalize(uF*-ct+uR*st);
+  L=lightAt(p,vec3(0.,.55,0.)+N*.45,1.)*.9+vec3(.030,.042,.066);
+  float spark=pow(max(0.,sin(an*1.7+k.x*30.)*cos(tl*2.+k.y*9.)),24.);
+  L+=(L+.12)*spark*7.*(1.-clamp(vB*.25,0.,.8))+uGlow*vec3(.02,.03,.04);
+  A*=smoothstep(uSplit.x,uSplit.x+.35,z)*smoothstep(27.,18.,z)*uNear.z;
+  gl_Position=vis<.5?vec4(2,2,2,1):uVP*vec4(P,1.);
+}`;
+  S.snowF = `in vec2 q; in vec4 K; in float vB; in vec3 L; in vec2 lp; flat in float A; out vec4 o; uniform sampler2D uAtlas;
+void main(){
+  float r=length(q); if(r>1.) discard;
+  float soft=clamp(vB*1.6,0.,1.); float disc=smoothstep(1.,mix(.35,.62,clamp(vB*.25,0.,1.)),r)*.80;
+  float a=0.; vec3 c=L*1.4;
+  if(soft<1.){
+    vec2 u=lp*.5+.5; float id=floor(K.y*7.999); vec2 cell=vec2(mod(id,4.),floor(id/4.));
+    if(u.x>.004&&u.x<.996&&u.y>.004&&u.y<.996){
+      vec2 t=(cell+u)/vec2(4.,2.); vec4 x=texture(uAtlas,t,vB*2.5); vec2 g=(x.xy-.5)*2.; 
+      a=x.z*(.42+.75*clamp(length(g)*1.2,0.,1.)); float lit=.75+1.3*max(0.,dot(g,vec2(-.55,.85)))+.7*length(g);
+      c=L*lit*1.35;
+    }
+  }
+  a=mix(a,disc,soft); c=mix(c,L*1.4,soft);
+  o=vec4(c*a*A,a*A*.55);
+}`;
+
+  /* ---------- 字：雪粒聚成祝福，再散成雪 ---------- */
+  S.textV = `layout(location=0) in vec2 c; layout(location=1) in vec4 a; layout(location=2) in vec4 h;
+uniform mat4 uVP; uniform vec3 uR,uU,uTO,uTX,uTY,uTintA,uTintB; uniform vec3 uForm; uniform float uTime,uPx; uniform vec3 uCam; out vec2 q; out vec3 C;
+vec3 swirl(vec3 p,float t){ return vec3(sin(p.y*.7+t*.6)+sin(p.z*.5-t*.4),cos(p.x*.6-t*.5)*.7,sin(p.x*.5+t*.45)+cos(p.y*.6+t*.3)); }
+void main(){
+  vec3 T=uTO+uTX*a.x+uTY*a.y;
+  float dl=h.x*.42+a.z*.30; float e=clamp((uForm.x-dl)/.28,0.,1.); e=e*e*(3.-2.*e);
+  vec3 S=vec3((h.y-.5)*26.,mix(1.,19.,h.z),mix(-9.,9.,h.w)-1.);
+  float an=(1.-e)*2.6; vec2 rel=S.xz-T.xz; S.xz=T.xz+mat2(cos(an),sin(an),-sin(an),cos(an))*rel;
+  vec3 p=mix(S,T,e)+swirl(S*.6,uTime)*1.5*e*(1.-e)*2.+swirl(T*2.+h.xyz*6.,uTime)*.016;
+  float x=clamp((uForm.y-h.w*.45)/.55,0.,1.); 
+  p+=vec3(sin(h.y*40.+uTime)*1.4*x,-x*x*7.-x*1.2,cos(h.z*30.+uTime*.8)*1.4*x);
+  float tw=.6+.55*pow(.5+.5*sin(uTime*(1.6+h.y*3.)+h.x*50.),3.);
+  float al=smoothstep(0.,.12,e)*(1.-x)*uForm.z;
+  C=mix(uTintA,uTintB,smoothstep(.55,1.,h.z))*tw*al*(1.+1.6*e*(1.-e)*4.*.35);
+  q=c; float d=length(uCam-p); float s=max(.030+.030*h.w,uPx*d*1.05);
+  gl_Position=al<.004?vec4(2,2,2,1):uVP*vec4(p+(uR*c.x+uU*c.y)*s*2.3,1.);
+}`;
+  S.textF = `in vec2 q; in vec3 C; out vec4 o; void main(){ float r=length(q); if(r>1.)discard; float f=1.-r; o=vec4(C*(smoothstep(.45,.2,r)*1.25+f*f*.24),0.); }`;
+
+  /* ---------- 烟花：位置解析求出，不存状态 ---------- */
+  S.fireV = `uniform mat4 uVP; uniform vec4 uFw[8]; uniform vec4 uFc[8]; uniform vec3 uCam; uniform float uPx,uH; out vec3 C;
+vec3 h31(float p){ vec3 q=fract(vec3(p)*vec3(.1031,.1030,.0973)); q+=dot(q,q.yzx+33.33); return fract((q.xxy+q.yzz)*q.zyx); }
+void main(){
+  int G=9, N=190; int id=gl_VertexID; int g=id%G; int n=(id/G)%N; int s=id/(G*N);
+  vec4 f=uFw[s]; float t=f.w; float gt=t-float(g)*(.012+.012*min(t,1.5)); vec3 h=h31(float(n)+float(s)*331.+uFc[s].w*7.);
+  gl_Position=vec4(2,2,2,1); gl_PointSize=1.; C=vec3(0);
+  if(t<0.||t>4.2) return;
+  float rise=.95; vec3 p; float a;
+  if(gt<rise){
+    if(n>5||gt<0.) return; float k=gt/rise; k=1.-(1.-k)*(1.-k); p=mix(vec3(f.x*.72,.6,f.z),f.xyz,k)+(h-.5)*.10; a=.55*(1.-float(g)/float(G));
+    C=vec3(1.,.75,.42)*a;
+  } else {
+    float b=gt-rise; float z=h.x*2.-1.,ph=h.y*6.2831853; float rr=sqrt(1.-z*z); vec3 d=vec3(rr*cos(ph),z,rr*sin(ph));
+    if(uFc[s].w>.5){ // 六出烟花：炸成一片雪
+      float arm=floor(h.x*6.); float aa=arm*1.0471976+.5235988; float u=.12+.88*fract(h.y*7.1); vec2 q=vec2(cos(aa),sin(aa))*u; float sd=h.z<.5?-1.:1.;
+      if(n%3!=0){ float o=.42; u=floor(fract(h.y*7.1)*4.+1.)/4.6; q=vec2(cos(aa),sin(aa))*u+vec2(cos(aa+sd*1.047),sin(aa+sd*1.047))*o*fract(h.z*13.)*(1.-u*.62); }
+      d=vec3(q,(h.z-.5)*.08)*1.25;
+    } else d*=.72+.36*h.z;
+    float v=(1.-exp(-b*2.3))/2.3; p=f.xyz+d*v*11.+vec3(0.,-b*b*.75,0.);
+    a=exp(-b*1.35)*(1.-float(g)/float(G)); a*=b>1.1?.45+.9*step(.5,fract(h.z*31.+uH*9.)):1.;
+    C=mix(vec3(1.,.95,.85)*5.,(uFc[s].rgb+.03)*4.2,smoothstep(0.,.30,b))*a*smoothstep(3.2,1.8,b);
+  }
+  if(p.y<0.) return;
+  gl_Position=uVP*vec4(p,1.); float dd=length(p-uCam); gl_PointSize=clamp(.125*(1.-.07*float(g))/(uPx*dd),1.8,12.);
+}`;
+  S.fireF = `in vec3 C; out vec4 o; void main(){ float r=length(gl_PointCoord-.5)*2.; o=vec4(C*smoothstep(1.,.2,r),0.); }`;
+
+  /* 炊烟 */
+  S.smokeV = SCENE + `layout(location=0) in vec2 c; layout(location=1) in vec4 b; uniform mat4 uVP; uniform vec3 uR,uU; out vec2 q; out vec4 C;
+void main(){ float l=fract(uTime*.055+b.w); float s=.16+l*1.25; vec3 p=b.xyz+vec3(l*l*2.6+sin(l*7.+b.w*20.)*.2,l*4.6,l*.7);
+  q=c; float a=smoothstep(0.,.1,l)*(1.-l)*(1.-l)*.30; C=vec4((vec3(.11,.15,.23)+vec3(.30,.14,.04)*exp(-l*7.)+uAurCol*.08+uFlash)*a,a);
+  gl_Position=uVP*vec4(p+(uR*c.x+uU*c.y)*s,1.); }`;
+  S.smokeF = `in vec2 q; in vec4 C; out vec4 o; void main(){ float r=length(q); o=C*smoothstep(1.,.0,r); }`;
+
+  /* ================= 主角：冰晶 =================
+   * 贴图给出每一点的附着时刻与厚度。片元里对这块高度场做光线行进，
+   * 折射进冰、穿过厚度、从背面折射出来（红绿蓝分开算，得到色散），再去取背后的光。 */
+  S.iceV = `layout(location=0) in vec2 a; uniform mat4 uVP; uniform mat3 uRot; uniform vec3 uPos,uR,uU; uniform float uRad; out vec3 W;
+void main(){ W=uPos+(uR*a.x+uU*a.y)*uRad*1.22; gl_Position=uVP*vec4(W,1.); gl_Position.z=0.; }`;
+  S.iceF = NOISE + `
+in vec3 W; out vec4 o;
+uniform sampler2D uIce,uBack; uniform mat3 uRot; uniform vec3 uPos,uCam,uMoon,uColA,uColB,uR,uU; uniform vec2 uRes; uniform float uRad,uGrow,uTime,uEmit,uKey,uLod;
+const float TH=.030, MG=1.08;
+vec4 tex(vec2 p){ return texture(uIce,p/MG*.5+.5,uLod); }
+/* 半厚度。没长出来的地方是 0 */
+float field(vec2 p){
+  if(max(abs(p.x),abs(p.y))>1.07) return 0.;
+  vec4 t=tex(p);
+  float m=smoothstep(.40,.62,t.z)*smoothstep(-.004,.020,uGrow-t.x);
+  float ring=.5+.5*cos(t.x*132.); float rib=.055*ring*ring*ring;       // 年轮：每一圈是当时的边界
+  return m*TH*(.34+.50*min(t.y,2.6)+rib);
+}
+vec3 nrm(vec2 p,float s){ float e=.0034; float a=field(p+vec2(e,0))-field(p-vec2(e,0)),b=field(p+vec2(0,e))-field(p-vec2(0,e)); return normalize(vec3(-a,-b,2.*e/1.55)*vec3(1,1,s)); }
+/* 环绕晶体的几盏有色灯（显微摄影里的侧光），d 为晶体坐标以外的世界方向 */
+vec3 studio(vec3 d){
+  vec3 c=vec3(0);
+  vec3 L0=normalize(uU*.95+uR*.45-uKey*0.*uU), L1=normalize(-uU*.55-uR*.95), L2=normalize(uR*1.-uU*.35), L3=normalize(-uR*.8+uU*.75);
+  c+=vec3(.66,.86,1.)*pow(max(dot(d,L0),0.),7.)*4.2;
+  c+=uColA*pow(max(dot(d,L1),0.),8.)*4.0;
+  c+=uColB*pow(max(dot(d,L2),0.),9.)*2.8;
+  c+=vec3(.20,.38,1.)*pow(max(dot(d,L3),0.),6.)*2.6;
+  return c;
+}
+vec3 behind(vec3 d,vec2 s,vec3 f){ vec2 k=vec2(dot(d-f,uR),dot(d-f,uU)); return texture(uBack,clamp(s+k*vec2(uRes.y/uRes.x,1.)*.55,0.,1.)).rgb*1.25+studio(d)*uKey; }
+void main(){
+  vec3 rw=normalize(W-uCam); vec3 ro=(uCam-uPos)*uRot/uRad, rd=rw*uRot;   // 右乘 = 转置：转到晶体坐标
+  vec2 s=gl_FragCoord.xy/uRes;
+  float HM=TH*1.75; float iz=1./(abs(rd.z)<1e-4?1e-4:rd.z);
+  float t0=(-HM-ro.z)*iz,t1=(HM-ro.z)*iz; if(t0>t1){float q=t0;t0=t1;t1=q;}
+  vec3 A=ro+rd*t0,B=ro+rd*t1; float hit=-1.,pv=0.; const int N=26; float jit=h21(gl_FragCoord.xy)*.6;
+  for(int i=0;i<=N;i++){ float k=(float(i)+(i==0?0.:jit))/float(N+1); vec3 p=mix(A,B,k); if(abs(p.z)<field(p.xy)){ hit=k; break; } pv=k; }
+  float glow=0.;
+  if(hit<0.){ o=vec4(0); return; }
+  float lo=pv,hi=hit; for(int i=0;i<5;i++){ float m=(lo+hi)*.5; vec3 p=mix(A,B,m); if(abs(p.z)<field(p.xy)) hi=m; else lo=m; }
+  vec3 p=mix(A,B,hi); float sd=p.z>=0.?1.:-1.; if(hi<.001) sd=sign(-rd.z);
+  vec3 n=nrm(p.xy,sd); n.z=abs(n.z)*sd; if(dot(n,rd)>0.) n=normalize(n-rd*dot(n,rd)*1.02);
+  vec4 T=tex(p.xy); float h=field(p.xy);
+  float ct=max(-dot(n,rd),0.); float F=.02+.98*pow(1.-ct,5.);
+  vec3 ri=refract(rd,n,1./1.31); float path=min(2.*h/max(abs(ri.z),.25),.35);
+  vec3 q=p+ri*path; vec3 nb=nrm(q.xy,-sd); nb.z=abs(nb.z)*-sd;
+  vec3 c=vec3(0);
+  for(int i=0;i<3;i++){
+    float eta=i==0?1.285:i==1?1.315:1.355; vec3 r=refract(ri,-nb,eta); float g=1.; if(dot(r,r)<.01){ r=reflect(ri,-nb); g=.85; }
+    vec3 b=behind(uRot*r,s,rw); c[i]=b[i]*g;
+  }
+  c*=mix(vec3(1),vec3(.80,.93,1.),clamp(path*9.,0.,1.));               // 冰的淡蓝
+  vec3 rr=uRot*reflect(rd,n); vec3 sky=studio(rr)*uKey*1.3+vec3(.03,.05,.09);
+  // 表面薄膜的一点虹彩
+  float ph=ct*5.+T.y*3.+T.x*9.; vec3 film=.5+.5*cos(ph+vec3(0.,2.1,4.2));
+  c=mix(c,sky,F)+sky*film*.055;
+  vec3 H=normalize(normalize(uMoon+uU*.6)-rw); c+=vec3(1.,.98,.95)*pow(max(dot(uRot*n,H),0.),180.)*2.4;
+  c+=vec3(.012,.022,.040)*uKey*(.35+.65*smoothstep(.3,2.,T.y));          // 体内散射
+  // 生长前沿：水汽刚凝上去的那一圈在发亮
+  float fr=(uGrow-T.x); float fz=exp(-max(fr,0.)*46.)*step(uGrow,.999); float tk=h21(floor(p.xy*170.)+floor(uTime*14.));
+  c+=mix(vec3(.55,.80,1.),uColA,.35)*fz*(.55+2.6*step(.86,tk));
+  c+=(vec3(.50,.74,1.)*(.16+.42*T.y)+.6*c)*uEmit;
+  // 表面细小的闪
+  float gl=h21(floor(p.xy*90.)); float tw=pow(.5+.5*sin(uTime*(1.+gl*3.)+gl*80.),30.); c+=vec3(1.)*tw*step(.972,gl)*1.6*uKey;
+  o=vec4(c,smoothstep(.0,.35,h/TH));
+}`;
+
+  /* 大气里的水汽：生长时朝晶体聚过来的微粒 */
+  S.vaporV = `layout(location=0) in vec2 c; layout(location=1) in vec4 s; uniform mat4 uVP; uniform vec3 uPos,uR,uU,uF,uCol; uniform float uRad,uTime,uAmt,uTip; out vec2 q; out vec3 C;
+void main(){ float l=fract(uTime*(.10+.09*s.z)+s.w); float an=s.x*6.2831853+l*1.4*(s.y-.3); float r=mix(1.9,uTip*.9,pow(l,.75)); float z=(s.y-.5)*1.3*(1.-l);
+ vec3 p=uPos+(uR*cos(an)*r+uU*sin(an)*r+uF*z)*uRad; q=c; float a=smoothstep(0.,.25,l)*smoothstep(1.,.86,l)*uAmt; C=uCol*a*(.06+.55*s.z*s.z);
+ gl_Position=a<.003?vec4(2,2,2,1):uVP*vec4(p+(uR*c.x+uU*c.y)*uRad*(.003+.008*s.z*s.z),1.); gl_Position.z=0.; }`;
+  S.vaporF = `in vec2 q; in vec3 C; out vec4 o; void main(){ float r=length(q); o=vec4(C*smoothstep(1.,.0,r),0.); }`;
+
+  /* ---------- 后期 ---------- */
+  S.copyF = `uniform sampler2D uT; void main(){ o=texture(uT,uv); }`;
+  S.preF = `uniform sampler2D uT; uniform vec2 uPxl; void main(){ vec3 s=vec3(0); float w=0.; for(int y=-1;y<=1;y+=2)for(int x=-1;x<=1;x+=2){ vec3 c=min(texture(uT,uv+vec2(x,y)*uPxl).rgb,vec3(40.)); s+=c; } o=vec4(s*.25,1.); }`;
+  /* 六边形光圈的散景 */
+  S.bokehF = NOISE + `uniform sampler2D uT; uniform vec2 uR; void main(){ vec3 s=vec3(0); float w=0.; float j=h21(gl_FragCoord.xy)*.35;
+  for(int i=0;i<72;i++){ float k=(float(i)+.5)/72.; float a=float(i)*2.39996323+j; float r=sqrt(k); float m=mod(a+.3,1.0471976)-.5235988; r*=.8660254/cos(m)*1.06;
+    vec3 c=texture(uT,uv+vec2(cos(a),sin(a))*r*uR).rgb; float g=1.+.55*k; s+=c*g; w+=g; } o=vec4(s/w,1.); }`;
+  S.tentF = `uniform sampler2D uT; uniform vec2 uPxl; void main(){ vec3 s=texture(uT,uv).rgb*4.; s+=(texture(uT,uv+uPxl*vec2(1,0)).rgb+texture(uT,uv-uPxl*vec2(1,0)).rgb+texture(uT,uv+uPxl*vec2(0,1)).rgb+texture(uT,uv-uPxl*vec2(0,1)).rgb)*2.;
+  s+=texture(uT,uv+uPxl).rgb+texture(uT,uv-uPxl).rgb+texture(uT,uv+uPxl*vec2(1,-1)).rgb+texture(uT,uv+uPxl*vec2(-1,1)).rgb; o=vec4(s/16.,1.); }`;
+  S.mixF = `uniform sampler2D uT,uB; uniform float uK,uDk; void main(){ vec3 a=texture(uT,uv).rgb; o=vec4((uK<=0.?a:mix(a,texture(uB,uv).rgb,uK))*uDk,1.); }`;
+  S.downF = `uniform sampler2D uT; uniform vec2 uPxl; uniform float uFirst; 
+vec3 t(vec2 d){ vec3 c=texture(uT,uv+d*uPxl).rgb; return min(c,vec3(30.)); }
+float k(vec3 c){ return 1./(1.+max(c.r,max(c.g,c.b))); }
+void main(){ vec3 a=t(vec2(-1,-1)),b=t(vec2(1,-1)),c=t(vec2(-1,1)),d=t(vec2(1,1)),e=t(vec2(0)),f=t(vec2(-2,0)),g=t(vec2(2,0)),h=t(vec2(0,-2)),i=t(vec2(0,2));
+ if(uFirst>.5){ float ka=k(a),kb=k(b),kc=k(c),kd=k(d),ke=k(e); o=vec4((a*ka+b*kb+c*kc+d*kd+e*ke)/(ka+kb+kc+kd+ke),1.); }
+ else o=vec4((a+b+c+d)*.15+e*.16+(f+g+h+i)*.06,1.); }`;
+  S.finalF = NOISE + `uniform sampler2D uT,uB; uniform float uTime,uBloom,uFade,uExp,uVig; uniform vec2 uRes;
+vec3 aces(vec3 x){ x*=.72; return clamp((x*(2.51*x+.03))/(x*(2.43*x+.59)+.14),0.,1.); }
+void main(){ vec2 d=uv-.5; float r=dot(d,d); vec2 ca=d*r*.0065;
+ vec3 c=vec3(texture(uT,uv+ca).r,texture(uT,uv).g,texture(uT,uv-ca).b);
+ c=mix(c,texture(uB,uv).rgb,uBloom);
+ c*=uExp*(1.-uVig*smoothstep(.10,.62,r));
+ c=aces(c*1.9); c=pow(c,vec3(1./2.2)); c=mix(c,c*c*(3.-2.*c),.48);
+ c+=(h21(gl_FragCoord.xy+fract(uTime*7.)*91.)-.5)*.018; o=vec4(c*uFade,1.); }`;
+
+  window.SHADERS = S;
+})();
