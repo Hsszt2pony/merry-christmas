@@ -36,9 +36,18 @@
   <p class="from" id="cardFrom"></p>
 </section>
 
+<button id="enter" class="ui hint">走进雪谷</button>
+
+<div id="pins" aria-hidden="true"><b id="nameMe"></b><b id="nameFrom"></b></div>
+<p id="say" class="pin" role="status"></p>
+<button id="act" class="pin" type="button"><kbd>E</kbd><span></span></button>
+<button id="jump" type="button" aria-label="跳"><svg viewBox="0 0 24 24"><path d="M6 14l6-6 6 6M7 19h10"/></svg></button>
+<div id="stick" hidden><i></i></div>
+
 <p id="tip" class="ui" role="status"></p>
 
 <nav id="tools">
+  <button id="btnBack" aria-label="回到湖边" title="回到湖边"><svg viewBox="0 0 24 24"><path d="M14.5 6L8.5 12l6 6"/></svg></button>
   <button id="btnSave" aria-label="保存明信片" title="保存明信片"><svg viewBox="0 0 24 24"><path d="M4 5h16v14H4zM4 15l5-4 4 3 3-2 4 3M15.5 9h.01"/></svg></button>
   <button id="btnAgain" aria-label="从头再看" title="从头再看"><svg viewBox="0 0 24 24"><path d="M5 12a7 7 0 1 0 2.2-5.1M5 4.5V8h3.5"/></svg></button>
   <button id="btnMusic" aria-label="关闭声音" title="声音"><svg viewBox="0 0 24 24"><path d="M9 17.5V6l10-2v11.5M9 17.5a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0zM19 15.5a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0z"/><path class="slash" d="M3 3l18 18"/></svg></button>
@@ -54,6 +63,7 @@
 <script src="js/gl.js"></script>
 <script src="js/shaders.js"></script>
 <script src="js/world.js"></script>
+<script src="js/walker.js"></script>
 <script src="js/audio.js"></script>
 <script src="js/main.js"></script>
 </body>

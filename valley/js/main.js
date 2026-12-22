@@ -45,6 +45,7 @@
   $('chars').classList.toggle('long', charEls.length > 7);
   $('doneL1').textContent = name ? `「${name}」落成雪，就是这个样子` : '此刻落成雪，就是这个样子';
   $('doneL2').textContent = `No.${serial}`;
+  $('nameMe').textContent = who; $('nameFrom').textContent = from;
   $('cardTo').textContent = `${who}，圣诞快乐`;
   $('cardFrom').textContent = from ? `—— ${from}` : '';
   const show = (id, v) => $(id).classList.toggle('show', v);
@@ -57,13 +58,22 @@
   add('sky', SH.skyV, SH.skyF); add('ground', SH.groundV, SH.groundF); add('lake', SH.lakeV, SH.lakeF); add('pine', SH.pineV, SH.flatF);
   add('house', SH.houseV, SH.houseF); add('needle', SH.needleV, SH.flatF); add('bulb', SH.bulbV, SH.bulbF); add('orn', SH.ornV, SH.ornF);
   add('snow', SH.snowV, SH.snowF); add('text', SH.textV, SH.textF); add('fire', SH.fireV, SH.fireF); add('smoke', SH.smokeV, SH.smokeF);
+  add('char', SH.charV, SH.charF); add('mark', SH.markV, SH.markF); add('bit', SH.bitV, SH.bitF); add('flame', SH.flameV, SH.flameF);
   add('ice', SH.iceV, SH.iceF); add('vapor', SH.vaporV, SH.vaporF);
   for (const k of ['copy', 'pre', 'bokeh', 'tent', 'mix', 'down', 'final']) P[k] = G.post(k, SH[k + 'F']);
 
   const coarse = matchMedia('(pointer: coarse)').matches, tier = coarse ? 0 : 1;
   const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
-  let W;
-  try { W = buildWorld(G, tier); for (const k in P) P[k].check(); } catch (e) { console.error(e); window.__err = String(e); toPixel(); return; }
+  let W, walker;
+  try {
+    W = buildWorld(G, tier);
+    walker = makeWalker(G, W, {
+      from, msg, seed, sound: (n) => { if (stage === 'walk') Sound.fx(n); },
+      say: (text, at, sec) => speak(text, at, sec), talking: () => !!speech,
+      celebrate: () => { for (let i = 0; i < 3; i++) later(() => firework([-9 + i * 9 + Math.random() * 3, 17 + Math.random() * 5, -16 - Math.random() * 8], i !== 1), 300 + i * 420); },
+      treeHit: () => { addPulse(0, -1, pal.a, .8); Sound.chime(5); },
+    }); for (const k in P) P[k].check();
+  } catch (e) { console.error(e); window.__err = String(e); toPixel(); return; }
   const fireVAO = gl.createVertexArray();
 
   /* ---------- 在后台把雪长出来 ---------- */
@@ -95,6 +105,7 @@
   let spinQ = M.qaxis(M.norm([1, 0.25, 0]), -0.42), spinV = [0, 0, 0.10];
   let yaw = 0, pitch = 0, yawV = 0, pitchV = 0, zoom = 1, zoomTo = 1, closeup = 0, closeTo = 0;
   let wind = [0, 0], windOff = [0, 0, 0], curLayer = -1;
+  let walkTo = 0, walkK = 0, look = { y: Math.PI, p: .24, d: 1, idle: 9 }, wcam = 5; // 走进雪谷：0 湖边的镜头 → 1 跟在身后的镜头
   const form = [0, 0, 1], flash = [0, 0, 0];
   const pulse = { x: 0, z: 0, r: 0, a: 0, col: [1, 1, 1] };
   const fw = Array.from({ length: 8 }, () => ({ p: [0, 0, 0], t: 99, c: [1, 1, 1], k: 0, boomed: true })); let fwI = 0;
@@ -108,20 +119,22 @@
 
   function go(s) {
     stage = s; T = 0; document.body.dataset.stage = s;
-    show('title', s === 'title'); show('grow', s === 'grow'); show('done', s === 'done'); show('card', s === 'free');
+    show('title', s === 'title'); show('grow', s === 'grow'); show('done', s === 'done'); show('card', s === 'free'); show('enter', false);
     if (s === 'grow') { Sound.ambience(.10); curLayer = -1; }
     if (s === 'done') Sound.chime(3);
     if (s === 'fall') { Sound.ambience(.34); Sound.whoosh(); }
     if (s === 'light') { waveTo = 1.4; Sound.lightUp(); Sound.song(); Sound.ambience(.12); addPulse(0, -1, pal.a, 1.5); }
     if (s === 'greet') { form[0] = 0; form[1] = 0; }
-    if (s === 'free') { typeMsg(); $('btnSave').classList.add('show'); $('btnAgain').classList.add('show'); tips(); }
+    if (s === 'free') { typeMsg(); $('btnSave').classList.add('show'); $('btnAgain').classList.add('show'); tips(); later(() => { if (stage === 'free') show('enter', true); }, 2600); }
   }
   function restart() {
+    if (stage === 'walk') leaveValley(true);
+    show('enter', false); show('card', false);
     timers.forEach(clearTimeout); timers.length = 0; form[0] = form[1] = 0;
     $('veil').classList.remove('off');
     $('tip').classList.remove('show');
     later(() => {
-      grow = 0.018; wave = waveTo = star = 0; pal = PALETTES[palIdx = homePal]; yaw = pitch = 0; zoom = zoomTo = 1; closeup = closeTo = 0;
+      grow = 0.018; wave = waveTo = star = 0; pal = PALETTES[palIdx = homePal]; yaw = pitch = 0; zoom = zoomTo = 1; closeup = closeTo = 0; walkK = walkTo = 0; walker.reset();
       charEls.forEach((e) => { e.className = ''; e.style.removeProperty('--k'); });
       $('cardMsg').textContent = ''; $('cardFrom').classList.remove('in'); $('btnSave').classList.remove('show'); $('btnAgain').classList.remove('show');
       $('veil').classList.add('off'); go('title');
@@ -137,12 +150,12 @@
     later(() => $('cardFrom').classList.add('in'), 1300 + k * 95);
     return k;
   }
-  function tip(text, ms) { if (freezeTo || closeTo || stage !== 'free') return; $('tip').textContent = text; show('tip', true); later(() => { if ($('tip').textContent === text) show('tip', false); }, ms || 4200); }
+  function tip(text, ms) { if (freezeTo || closeTo || (stage !== 'free' && stage !== 'walk')) return; $('tip').textContent = text; show('tip', true); later(() => { if ($('tip').textContent === text) show('tip', false); }, ms || 4200); }
   let knows = 0; // 已经自己发现的操作不再提示：1 按住 2 点天空 4 拖动
   function tips() {
-    later(() => { if (!(knows & 1)) tip('按住不放，时间会停下来'); }, 9000);
-    later(() => { if (!(knows & 2)) tip('点一点夜空'); }, 17000);
-    later(() => { if (!(knows & 4)) tip('拖动，换个角度看看'); }, 25000);
+    later(() => { if (!(knows & 1) && stage === 'free') tip('按住不放，时间会停下来'); }, 9000);
+    later(() => { if (!(knows & 2) && stage === 'free') tip('点一点夜空'); }, 17000);
+    later(() => { if (!(knows & 4) && stage === 'free') tip('拖动，换个角度看看'); }, 25000);
   }
   function addPulse(x, z, col, a) { pulse.x = x; pulse.z = z; pulse.r = 0; pulse.a = a || 1; pulse.col = col; }
   function firework(p, k) {
@@ -180,7 +193,7 @@
   let prevCam = null;
   function camera(dt) {
     const land = asp > 1, d = land ? smooth((asp - 1) / .5) : 0;
-    const flight = stage === 'fall' ? smoother(T / fallDur) : ['light', 'greet', 'free'].includes(stage) ? 1 : 0;
+    const flight = stage === 'fall' ? smoother(T / fallDur) : ['light', 'greet', 'free', 'walk'].includes(stage) ? 1 : 0, wk = smoother(walkK);
     let p = bez(flight), tgt = M.mix([0, 84, 0], [0, land ? 4.7 : 6.6, -1], smooth(flight * 1.12));
     if (flight === 0) { p[0] += Math.sin(time * .05) * 5; p[1] -= Math.min(time * .12, 6) - 3; }
     if (flight === 1) {
@@ -188,11 +201,17 @@
       p = [s * r, clamp(2.7 + pitch * 13, 1.1, 16), -1 + c * r];
       tgt = M.mix(tgt, [0, 5.6, -1], clamp((1 - zoom) * 2.2, 0, 1));
       if (closeup > 0) { const k = smoother(closeup); const near = M.add(W.top, M.norm([s * .9 + .32, .02, c]), .72 * 1.32 / Math.min(cam.th, cam.tw)); p = M.mix(p, near, k); tgt = M.mix(tgt, W.top, k); }
+      if (wk > 0) { // 跟在小人身后
+        const m = walker.me, head = [m.p[0], m.p[1] + lerp(1.12, .35, m.lie), m.p[2]], cp = Math.cos(look.p), back = [-Math.sin(look.y) * cp, Math.sin(look.p), -Math.cos(look.y) * cp];
+        const want = walker.clearDist(head, back, (land ? 4.7 : 5.6) * look.d); wcam += (want - wcam) * (want < wcam ? 1 : 1 - Math.exp(-dt * 3));
+        const wp = M.add(head, back, wcam); wp[1] = Math.max(wp[1], Math.max(W.groundAt(wp[0], wp[2]), 0) + .28);
+        const arc = Math.sin(wk * Math.PI) * 1.6; p = M.mix(p, wp, wk); p[1] += arc; tgt = M.mix(tgt, M.add(head, [0, .22, 0]), wk);
+      }
     }
     const f = M.norm(M.sub(tgt, p)), r = M.norm(M.cross(f, [0, 1, 0])), u = M.cross(r, f);
     cam.p = p; cam.f = f; cam.r = r; cam.u = u;
-    cam.fov = lerp(.90, .60, clamp((asp - .5) / .6, 0, 1));
-    const lens = land ? .40 * d * smooth((flight - .45) / .5) * (stage === 'greet' || stage === 'free' || stage === 'light' || stage === 'fall' ? 1 : 0) * (1 - smooth(closeup)) : 0;
+    cam.fov = lerp(lerp(.90, .60, clamp((asp - .5) / .6, 0, 1)), land ? .92 : 1.10, wk);
+    const lens = land ? .40 * d * smooth((flight - .45) / .5) * (['fall', 'light', 'greet', 'free', 'walk'].includes(stage) ? 1 : 0) * (1 - smooth(closeup)) * (1 - wk) : 0;
     cam.sx = lens; cam.sy = 0;
     cam.th = Math.tan(cam.fov / 2); cam.tw = cam.th * asp;
     cam.vp = M.mul(M.persp(cam.fov, asp, .1, 900, cam.sx, cam.sy), M.view(p, r, u, f));
@@ -229,7 +248,8 @@
     return {
       uCam: cp, uTime: time, uMoon: MOON, uTreeCol: mixc.map((x) => x * .62 * k), uAurCol: au, uFlash: flash,
       uTreeL: [on(.65, .95), on(.35, .7), on(.05, .4), star * (.9 + .1 * Math.sin(time * 2))],
-      uCab: W.cabins.flat(), uPulse: [pulse.x, pulse.z, pulse.r, pulse.a], uPulseCol: pulse.col, uAur: auroraT.tex,
+      uCab: [...W.cabins.flatMap((c, i) => [c[0], c[1], c[2], walker.light(i)]), W.fire[0], W.fire[1] + .6, W.fire[2], .95 + .10 * Math.sin(time * 11) * Math.sin(time * 7.3), ...walker.me.lantern, .40 + .02 * Math.sin(time * 8)],
+      uShake: walker.shake, uFire: W.fire, uSee: [walker.me.p[0], walker.me.p[1] + .85, walker.me.p[2], refl ? 0 : smooth(walkK * 2 - 1)], uPulse: [pulse.x, pulse.z, pulse.r, pulse.a], uPulseCol: pulse.col, uAur: auroraT.tex,
       uVP: refl ? M.mul(cam.vp, new Float32Array([1, 0, 0, 0, 0, -1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1])) : cam.vp,
       uR: cam.r, uU: cam.u, uF: cam.f, sR: fl(cam.r), sU: fl(cam.u), sF: fl(cam.f), uClip: refl ? 1 : 0, uLens: [cam.tw, cam.th, cam.sx, cam.sy],
       uColA: pal.a, uColB: pal.b, uWave: wave, uDim: dim, uVil: lerp(1.6, 34, clamp((cam.p[1] - 8) / 60, 0, 1)), uPx: 2 * cam.th / canvas.height, uShadow: W.shadow, uShadowR: W.shadowR,
@@ -246,12 +266,16 @@
     P.ground.use(U); W.ground.draw();
     if (!refl) { P.lake.use(U, { uRefl: R.refl.tex, uRes: [t.w, t.h] }); W.lake.draw(); }
     P.house.use(U, { uGift: [pal.orn.slice(0, 3), pal.orn.slice(3, 6), pal.orn.slice(6)].flat() }); W.houses.draw(); W.core.draw();
+    if (nearTree) walker.drawBodies(P.char, U);
     P.needle.use(U); W.needles.draw(refl ? undefined : undefined);
     P.pine.use(U); W.pines.draw(refl ? Math.round(W.pineCount * .4) : W.pineCount);
     if (nearTree) { P.orn.use(U, { uOrn: pal.orn }); W.orns.draw(); }
     P.sky.use(U, { uR: U.sR, uU: U.sU, uF: U.sF, uStars: 1 }); G.tri.draw();
     BLEND();
+    if (!refl && nearTree) { gl.enable(gl.POLYGON_OFFSET_FILL); gl.polygonOffset(-2, -8); walker.drawMarks(P.mark, U); gl.disable(gl.POLYGON_OFFSET_FILL); }
     P.smoke.use(U); W.smoke.draw();
+    if (nearTree) { P.flame.use(U); G.quad.draw(); }
+    if (!refl && nearTree) walker.drawBits(P.bit, U);
     P.bulb.use(U); W.bulbs.draw();
     if (form[0] > 0 && form[1] < 1) {
       const land = asp > 1, wd = land ? 5.0 : Math.min(5.6, cam.tw * 33 * .86), o = land ? [10.2, 8.4, -1] : [0, 16.4, -1];
@@ -300,7 +324,7 @@
     gl.enable(gl.BLEND); gl.blendColor(0, 0, 0, .62); gl.blendFunc(gl.CONSTANT_ALPHA, gl.ONE_MINUS_CONSTANT_ALPHA);
     for (let i = R.bloom.length - 1; i > 0; i--) pass(R.bloom[i - 1], P.tent, { uT: R.bloom[i].tex, uPxl: [1 / R.bloom[i].w, 1 / R.bloom[i].h] });
     gl.disable(gl.BLEND);
-    pass(null, P.final, { uT: R.hdr.tex, uB: R.bloom[0].tex, uTime: time, uBloom: .15, uFade: 1, uExp: exposure, uVig: .62, uRes: [canvas.width, canvas.height] });
+    pass(null, P.final, { uT: R.hdr.tex, uB: R.bloom[0].tex, uTime: time, uBloom: .15, uFade: 1, uExp: exposure * lerp(1, .86, smooth(walkK)), uVig: .62, uRes: [canvas.width, canvas.height] });
   }
   G.quad = G.mesh({ attrs: [{ data: new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), size: 2 }], count: 4, mode: gl.TRIANGLE_STRIP });
 
@@ -337,9 +361,9 @@
     if (stage === 'fall' && T >= fallDur) go('light');
     if (stage === 'light' && T > 4.6) go('greet');
     if (stage === 'greet') { form[0] = clamp(T / 4.2, 0, 1); form[1] = clamp((T - 9.2) / 3.4, 0, 1); form[2] = 1; if (T > 10.4) go('free'); }
-    else if (stage === 'free' && form[1] < 1) form[1] = clamp(form[1] + dt / 3.4, 0, 1);
+    else if ((stage === 'free' || stage === 'walk') && form[1] < 1) form[1] = clamp(form[1] + dt / 3.4, 0, 1);
     wave = waveTo > wave ? Math.min(waveTo, wave + dt * .42) : waveTo;
-    star += ((['light', 'greet', 'free'].includes(stage) ? 1 : 0) - star) * (1 - Math.exp(-dt * 2.4));
+    star += ((['light', 'greet', 'free', 'walk'].includes(stage) ? 1 : 0) - star) * (1 - Math.exp(-dt * 2.4));
     // 轨道镜头
     if (freeze > .5 && !dragging) yawV += (.16 - yawV) * dt * 1.5;
     yaw = clamp(yaw + yawV * dt, -1.02, 1.02); pitch = clamp(pitch + pitchV * dt, -.1, 1); const fr = Math.exp(-dt * 2.2); if (!dragging) { yawV *= fr; pitchV *= fr; }
@@ -349,22 +373,26 @@
     pulse.r += dt * 15; pulse.a *= Math.exp(-dt * .75);
     flash[0] *= Math.exp(-dt * 3.4); flash[1] *= Math.exp(-dt * 3.4); flash[2] *= Math.exp(-dt * 3.4);
     for (const f of fw) { f.t += dt * (1 - freeze * .985); if (!f.boomed && f.t > .95) { f.boomed = true; for (let i = 0; i < 3; i++) flash[i] += f.c[i] * .16 + .02; Sound.boom(clamp(f.p[0] / 25, -.8, .8), .12); } }
+    walkK = clamp(walkK + Math.sign(walkTo - walkK) * dt / 2.6, 0, 1); if (Math.abs(walkTo - walkK) < .01) walkK = walkTo;
+    valley(dt);
     // 焦点
     const macro = ['title', 'grow', 'done'].includes(stage) ? 1 : stage === 'fall' ? 1 - smooth(T / fallDur / .42) : 0;
     blur.bg = Math.max(.040 * macro, .0115 * smooth(freeze), .016 * smooth(closeup)); blur.focus = Math.exp(lerp(Math.log(lerp(28, 3.4, smooth(freeze))), Math.log(3.2), smooth(closeup)));
-    blur.snow = lerp(.075, .10, macro); blur.dark = lerp(1, .34, macro) * lerp(1, .42, smooth(closeup));
+    if (walkK > 0) blur.focus = lerp(blur.focus, 7, smooth(walkK));
+    blur.snow = lerp(lerp(.075, .10, macro), .05, smooth(walkK)); blur.dark = lerp(1, .34, macro) * lerp(1, .42, smooth(closeup));
   }
 
   /* ---------- 手 ---------- */
   let drag = false, dragging = false, down = null, holdTimer = 0; const ptrs = new Map(); let pinch = 0;
   const isMacro = () => ['title', 'grow', 'done'].includes(stage) || closeup > .5;
   canvas.addEventListener('pointerdown', (e) => {
-    Sound.start(); ptrs.set(e.pointerId, [e.clientX, e.clientY]); try { canvas.setPointerCapture(e.pointerId); } catch (x) { /* 合成事件没有指针 */ }
+    Sound.start(); if (stage === 'walk') { walkDown(e); return; } ptrs.set(e.pointerId, [e.clientX, e.clientY]); try { canvas.setPointerCapture(e.pointerId); } catch (x) { /* 合成事件没有指针 */ }
     if (ptrs.size === 2) { const [a, b] = [...ptrs.values()]; pinch = Math.hypot(a[0] - b[0], a[1] - b[1]); down = null; clearTimeout(holdTimer); freezeTo = 0; return; }
     down = { x: e.clientX, y: e.clientY, t: performance.now(), moved: 0 }; drag = isMacro();
     if (stage === 'free' || stage === 'greet') holdTimer = setTimeout(() => { if (down && down.moved < 12 && !isMacro()) { freezeTo = 1; knows |= 1; $('card').classList.add('dim'); show('tip', false); } }, 260);
   });
   canvas.addEventListener('pointermove', (e) => {
+    if (stage === 'walk') { walkMove(e); return; }
     const o = ptrs.get(e.pointerId); if (!o) return;
     const dx = e.clientX - o[0], dy = e.clientY - o[1]; ptrs.set(e.pointerId, [e.clientX, e.clientY]);
     if (ptrs.size === 2) { const [a, b] = [...ptrs.values()], d = Math.hypot(a[0] - b[0], a[1] - b[1]); if (pinch) zoomTo = clamp(zoomTo * pinch / d, .42, 1.1); pinch = d; return; }
@@ -375,18 +403,20 @@
     if (dragging) { const k = 2.6 / Math.min(vw, vh); yaw = clamp(yaw - dx * k * .55, -1.02, 1.02); pitch = clamp(pitch + dy * k * .5, -.1, 1); yawV = -dx * k * 5; pitchV = dy * k * 4; wind[0] = clamp(wind[0] + dx * .035, -7, 7); wind[1] = clamp(wind[1] - dy * .02, -3, 3); }
   });
   const up = (e) => {
+    if (stick || gaze) { walkUp(e); ptrs.delete(e.pointerId); return; }
     ptrs.delete(e.pointerId); clearTimeout(holdTimer); if (ptrs.size < 2) pinch = 0;
     const d = down; down = null; drag = dragging = false; if (freezeTo) { freezeTo = 0; $('card').classList.remove('dim'); return; }
     if (d && e.type === 'pointerup' && d.moved < 12 && performance.now() - d.t < 500) tap(e.clientX, e.clientY);
   };
   canvas.addEventListener('pointerup', up); canvas.addEventListener('pointercancel', up);
   canvas.addEventListener('contextmenu', (e) => e.preventDefault());
-  canvas.addEventListener('wheel', (e) => { e.preventDefault(); if (stage === 'free' && !closeTo) zoomTo = clamp(zoomTo * Math.exp(e.deltaY * .0009), .42, 1.1); }, { passive: false });
+  canvas.addEventListener('wheel', (e) => { e.preventDefault(); if (stage === 'walk') { look.d = clamp(look.d * Math.exp(e.deltaY * .0009), .55, 2.2); return; } if (stage === 'free' && !closeTo) zoomTo = clamp(zoomTo * Math.exp(e.deltaY * .0009), .42, 1.1); }, { passive: false });
   function tap(x, y) {
     if (stage === 'title') { begin(); return; }
     if (stage === 'grow') { T = Math.min(growDur, T + growDur * .12); return; }
     if (stage !== 'free' && stage !== 'greet') return;
     if (closeTo) { setClose(0); return; }
+    { const m = walker.me.p, a = project([m[0], m[1] + .8, m[2]]); if (stage === 'free' && a[2] > 0 && Math.hypot((a[0] * .5 + .5) * vw - x, (.5 - a[1] * .5) * vh - y) < 40) { enterValley(); return; } }
     const s = project(W.top), px = (s[0] * .5 + .5) * vw, py = (.5 - s[1] * .5) * vh;
     if (s[2] > 0 && Math.hypot(px - x, py - y) < 46) { setClose(1); return; }
     const d = rayAt(x, y), tp = project([0, 5, -1]), tx = (tp[0] * .5 + .5) * vw, bt = (.5 - project([0, 1, -1])[1] * .5) * vh;
@@ -395,6 +425,73 @@
       knows |= 2; const k = (-22 - cam.p[2]) / Math.min(d[2], -.25), p = M.add(cam.p, d, Math.min(k, 75)); p[1] = Math.max(p[1], 7); firework(p, Math.random() < .5);
     } else { const k = -(cam.p[1] - .1) / Math.min(d[1], -.01), p = M.add(cam.p, d, Math.min(k, 60)); addPulse(p[0], p[2], M.mix(pal.a, [1, 1, 1], .25), 1.3); Sound.chime(Math.floor(clamp((x / vw) * 7, 0, 6))); }
   }
+  /* ---------- 走进雪谷 ---------- */
+  const keys = new Set(); let stick = null, gaze = null, wantJump = false, speech = null;
+  const KEY = { KeyW: 'f', ArrowUp: 'f', KeyS: 'b', ArrowDown: 'b', KeyA: 'l', ArrowLeft: 'l', KeyD: 'r', ArrowRight: 'r', ShiftLeft: 'run', ShiftRight: 'run' };
+  function enterValley() {
+    if (stage !== 'free' || closeTo || walkK > 0) return;
+    Sound.start(); stage = 'walk'; document.body.dataset.stage = 'walk'; walkTo = 1; freezeTo = 0; zoomTo = 1; look = { y: Math.PI + .12, p: .20, d: 1, idle: 9 }; wcam = 5;
+    show('card', false); show('enter', false); show('tip', false); $('btnBack').classList.add('show'); $('btnSave').classList.remove('show'); document.body.classList.toggle('touch', coarse);
+    later(() => stage === 'walk' && tip(coarse ? '左手走路，右手看四周，点一下扔雪球' : 'W A S D 走路，拖动看四周，点一下扔雪球，空格跳', 7500), 2200);
+  }
+  function leaveValley(quiet) {
+    if (stage !== 'walk') return;
+    walker.halt(); keys.clear(); stick = gaze = null; $('stick').hidden = true; walkTo = 0; speech = null; stage = 'free'; document.body.dataset.stage = 'free';
+    $('btnBack').classList.remove('show'); show('tip', false); if (quiet) return;
+    $('btnSave').classList.add('show'); show('card', true); later(() => { if (stage === 'free') show('enter', true); }, 2600);
+  }
+  function speak(text, at, sec) { speech = { text, at, t: sec }; $('say').textContent = text; }
+  function walkDown(e) {
+    const touch = e.pointerType === 'touch';
+    if (touch && !stick && e.clientX < vw * .45 && e.clientY > vh * .35) { stick = { id: e.pointerId, x: e.clientX, y: e.clientY, dx: 0, dy: 0, t: performance.now(), moved: 0 }; const s = $('stick'); s.hidden = false; s.style.transform = `translate(${e.clientX}px,${e.clientY}px)`; s.firstElementChild.style.transform = ''; }
+    else if (!gaze) gaze = { id: e.pointerId, x: e.clientX, y: e.clientY, t: performance.now(), moved: 0 };
+    try { canvas.setPointerCapture(e.pointerId); } catch (x) { /* 合成事件没有指针 */ }
+  }
+  function walkMove(e) {
+    if (stick && e.pointerId === stick.id) {
+      let dx = e.clientX - stick.x, dy = e.clientY - stick.y; const l = Math.hypot(dx, dy); stick.moved = Math.max(stick.moved, l); if (l > 52) { dx *= 52 / l; dy *= 52 / l; }
+      stick.dx = dx / 52; stick.dy = dy / 52; $('stick').firstElementChild.style.transform = `translate(${dx}px,${dy}px)`;
+    } else if (gaze && e.pointerId === gaze.id) {
+      const dx = e.clientX - gaze.x, dy = e.clientY - gaze.y; gaze.x = e.clientX; gaze.y = e.clientY; gaze.moved += Math.hypot(dx, dy);
+      if (gaze.moved > 8) { const k = 3.0 / Math.min(vw, vh); look.y += dx * k; look.p = clamp(look.p + dy * k * .8, -.42, 1.35); look.idle = 0; }
+    }
+  }
+  function walkUp(e) {
+    const g = stick && e.pointerId === stick.id ? stick : gaze && e.pointerId === gaze.id ? gaze : null; if (!g) return;
+    if (g === stick) { stick = null; $('stick').hidden = true; } else gaze = null;
+    if (e.type === 'pointerup' && stage === 'walk' && g.moved < 9 && performance.now() - g.t < 350) walker.throwAt(cam.p, rayAt(e.clientX, e.clientY));
+  }
+  function valley(dt) {
+    const on = stage === 'walk' && walkK > .55; let x = 0, y = 0;
+    if (on) { if (keys.has('f')) y++; if (keys.has('b')) y--; if (keys.has('r')) x++; if (keys.has('l')) x--; const l = Math.hypot(x, y); if (l > 1) { x /= l; y /= l; } if (stick) { x = stick.dx; y = -stick.dy; } }
+    const s = Math.sin(look.y), c = Math.cos(look.y), m = walker.me;
+    walker.update(dt, { x: s * y - c * x, z: c * y + s * x, run: keys.has('run') || (stick && Math.hypot(x, y) > .92), jump: on && wantJump, on }); wantJump = false;
+    look.idle += dt; const sp = Math.hypot(...m.v);
+    if (on && look.idle > 1.2 && sp > .8 && !gaze) { let d = (m.yaw - look.y) % TAU; if (d > Math.PI) d -= TAU; if (d < -Math.PI) d += TAU; if (Math.abs(d) < 2.5) look.y += d * (1 - Math.exp(-dt * .9)); }
+    if (m.goLie && look.idle > .4) look.p += (1.12 - look.p) * (1 - Math.exp(-dt * 1.6)); else if (on && sp > 1 && look.idle > 1.2) look.p += (.20 - look.p) * (1 - Math.exp(-dt * .7));
+    if (speech && (speech.t -= dt) < 0) speech = null;
+  }
+  /* 名字、话和动作提示：DOM 文字跟着三维里的位置走 */
+  const pin = (id, p, on) => {
+    const el = $(id); let v = 0;
+    if (on && p) { const a = project(p); if (a[2] > .3 && Math.abs(a[0]) < 1.1 && Math.abs(a[1]) < 1.1) { v = 1; const w = el.offsetWidth / 2 + 10, X = clamp((a[0] * .5 + .5) * vw, w, Math.max(w, vw - w)); el.style.transform = `translate(${X.toFixed(1)}px,${((.5 - a[1] * .5) * vh).toFixed(1)}px) translate(-50%,-100%)`; } }
+    el.classList.toggle('on', !!v);
+  };
+  function labels() {
+    const w = stage === 'walk' && walkK > .6, calmStage = stage === 'free' && !freezeTo && !closeTo && closeup < .1, m = walker.me, f = walker.pal, a = w && walker.action, up = (b) => [b.p[0], b.p[1] + lerp(1.52, .75, b.lie), b.p[2]];
+    const mine = speech && w, near = f && Math.hypot(f.p[0] - cam.p[0], f.p[2] - cam.p[2]) < 24;
+    pin('nameMe', up(m), (w && !(mine && speech.at()[0] === m.p[0])) || (calmStage && walkK === 0)); pin('nameFrom', f && up(f), f && w && near && !(mine && Math.abs(speech.at()[0] - f.p[0]) < .01));
+    pin('say', speech && speech.at(), mine);
+    const act = $('act'); if (a && act.dataset.t !== a.text) { act.dataset.t = a.text; act.lastElementChild.textContent = a.text; }
+    if (document.body.classList.contains('touch')) act.classList.toggle('on', !!a); else pin('act', a && M.add(a.p, [0, mine ? .62 : a.p[1] > m.p[1] + 1.6 ? .32 : .1, 0]), !!a);
+  }
+  $('enter').addEventListener('click', enterValley);
+  $('btnBack').addEventListener('click', () => leaveValley());
+  $('act').addEventListener('click', () => walker.act());
+  $('jump').addEventListener('pointerdown', (e) => { e.preventDefault(); wantJump = true; });
+  addEventListener('blur', () => keys.clear());
+  addEventListener('keyup', (e) => { if (KEY[e.code]) keys.delete(KEY[e.code]); });
+
   function setClose(v) { closeTo = v; $('card').classList.toggle('dim', !!v); if (v) { spinQ = [0, 0, 0, 1]; Sound.chime(4); } }
   function nextPalette() { palIdx = (palIdx + 1) % PALETTES.length; pal = PALETTES[palIdx]; wave = 0; waveTo = 1.4; addPulse(0, -1, pal.a, 1.2); Sound.chime(palIdx + 2); }
   function begin() { if (stage !== 'title') return; Sound.start(); if (!iceTex) { $('open').textContent = '云正在成形'; later(begin, 200); return; } $('open').textContent = '轻触，拆开'; $('btnMusic').classList.add('show'); go('grow'); }
@@ -406,6 +503,15 @@
   $('shotClose').addEventListener('click', () => { $('shot').hidden = true; });
   $('shot').addEventListener('click', (e) => { if (e.target === $('shot')) $('shot').hidden = true; });
   addEventListener('keydown', (e) => {
+    if ($('shot').hidden && (stage === 'walk' || stage === 'free') && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      if (KEY[e.code]) { e.preventDefault(); keys.add(KEY[e.code]); if (stage === 'free' && KEY[e.code] !== 'run') enterValley(); return; }
+      if (stage === 'walk') {
+        if (e.code === 'Space') { e.preventDefault(); if (!e.repeat) wantJump = true; return; }
+        if ((e.code === 'KeyE' || e.code === 'Enter') && !e.repeat) { e.preventDefault(); walker.act(); return; }
+        if (e.code === 'KeyF' && !e.repeat) { const m = walker.me; walker.throwAt(M.add(m.p, [0, 1.3, 0]), M.norm([Math.sin(look.y), -.06, Math.cos(look.y)])); return; }
+        if (e.code === 'Escape') { leaveValley(); return; }
+      }
+    }
     if (e.key === 'Escape') { $('shot').hidden = true; if (closeTo) setClose(0); }
     if ((e.key === ' ' || e.key === 'Enter') && e.target === document.body) { if (stage === 'title') begin(); else if (stage === 'done') go('fall'); }
   });
@@ -413,6 +519,7 @@
 
   /* ---------- 明信片：用同一套渲染器重新拍一张 ---------- */
   function poster() {
+    const wkeep = walkK; walkK = 0;
     const keep = { yaw, pitch, zoom, closeup, freeze, stage, form: form.slice(), bg: blur.bg, focus: blur.focus, spinQ, prevCam, windOff, wave, star };
     yaw = pitch = 0; zoom = 1; closeup = 0; form[1] = 1; blur.bg = 0; blur.focus = 28; wave = 1.4; star = .10; spinQ = M.qaxis(M.norm([1, .5, 0]), -.30);
     targets(1080, 1440); camera(0);
@@ -420,7 +527,7 @@
     cam.f = f; cam.r = r; cam.u = u; cam.sx = 0; cam.vp = M.mul(M.persp(cam.fov, asp, .1, 900, 0, 0), M.view(cam.p, r, u, f));
     placeHero(1, true); render(true);
     const c = document.createElement('canvas'); c.width = 1080; c.height = 1440; const x = c.getContext('2d'); x.drawImage(canvas, 0, 0);
-    ({ yaw, pitch, zoom, closeup, freeze, spinQ, prevCam, windOff, wave, star } = keep); keep.form.forEach((v, i) => { form[i] = v; }); blur.bg = keep.bg; blur.focus = keep.focus;
+    ({ yaw, pitch, zoom, closeup, freeze, spinQ, prevCam, windOff, wave, star } = keep); keep.form.forEach((v, i) => { form[i] = v; }); blur.bg = keep.bg; blur.focus = keep.focus; walkK = wkeep;
     wantResize = true;
     const g = x.createLinearGradient(0, 1000, 0, 1440); g.addColorStop(0, 'rgba(4,8,20,0)'); g.addColorStop(.42, 'rgba(4,8,20,.74)'); g.addColorStop(1, 'rgba(4,8,20,.94)'); x.fillStyle = g; x.fillRect(0, 1000, 1080, 440);
     x.textAlign = 'center'; x.textBaseline = 'alphabetic'; x.shadowColor = 'rgba(3,7,18,.9)'; x.shadowBlur = 16;
@@ -437,7 +544,7 @@
   let acc = 0, cnt = 0, lost = false;
   canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); lost = true; });
   canvas.addEventListener('webglcontextrestored', () => location.reload());
-  function step(dt) { if (wantResize) resize(); update(dt); const f = camera(dt); placeHero(f); render(); }
+  function step(dt) { if (wantResize) resize(); update(dt); const f = camera(dt); placeHero(f); render(); labels(); }
   function frame(now) {
     if (lost) return; requestAnimationFrame(frame);
     if (window.__hold) return;
@@ -449,7 +556,7 @@
 
   /* 调试 / 截图用：停住主循环，跳到任意时刻 */
   window.__card = {
-    fast(dt) { update(dt); placeHero(camera(dt)); },
+    fast(dt) { update(dt); placeHero(camera(dt)); }, walker, keys, look: (v) => Object.assign(look, v), enter: enterValley, leave: leaveValley, project,
     ready: () => !!iceTex && atlasReady, G, step, go, poster, tap, setClose, firework,
     seek(s, t, o) { window.__hold = true; ({ freezeTo: freezeTo = freezeTo, yaw = yaw, zoom = zoom } = o || {}); zoomTo = zoom; if (!['title', 'grow'].includes(s)) grow = 1; else grow = .018; if (['greet', 'free'].includes(s)) { wave = waveTo = 1.4; star = 1; } go(s); const n = Math.max(1, Math.round(t * 30)); for (let i = 0; i < n; i++) { if (wantResize) resize(); update(1 / 30); placeHero(camera(1 / 30)); } for (let i = 0; i < 24; i++) render(); gl.finish(); },
     bench(n) { const a = performance.now(); for (let i = 0; i < n; i++) { step(1 / 60); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4)); } return (performance.now() - a) / n; },

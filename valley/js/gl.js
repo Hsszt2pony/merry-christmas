@@ -69,10 +69,11 @@
     function mesh(d) {
       const vao = gl.createVertexArray();
       gl.bindVertexArray(vao);
+      const bufs = [];
       d.attrs.forEach((a, i) => {
         if (!a) return;
-        gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
-        gl.bufferData(gl.ARRAY_BUFFER, a.data, gl.STATIC_DRAW);
+        gl.bindBuffer(gl.ARRAY_BUFFER, bufs[i] = gl.createBuffer());
+        gl.bufferData(gl.ARRAY_BUFFER, a.data, a.dyn ? gl.DYNAMIC_DRAW : gl.STATIC_DRAW);
         gl.enableVertexAttribArray(i);
         gl.vertexAttribPointer(i, a.size, gl.FLOAT, false, 0, 0);
         if (a.div) gl.vertexAttribDivisor(i, a.div);
@@ -87,6 +88,7 @@
       const mode = d.mode === undefined ? gl.TRIANGLES : d.mode;
       return {
         count: d.count, inst: d.inst || 0,
+        update(i, data, off) { gl.bindBuffer(gl.ARRAY_BUFFER, bufs[i]); gl.bufferSubData(gl.ARRAY_BUFFER, (off || 0) * 4, data); },
         draw(n) {
           gl.bindVertexArray(vao);
           const k = n === undefined ? d.inst : Math.min(n, d.inst || n);

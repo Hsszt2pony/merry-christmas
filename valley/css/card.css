@@ -51,7 +51,7 @@ button:focus-visible, .btn:focus-visible { outline: 1px solid var(--warm); outli
   #card { left: 54%; right: 5%; top: 50%; transform: translateY(-62%); text-align: left; padding: 0; }
 }
 
-#tip { bottom: calc(5% + env(safe-area-inset-bottom)); font-size: 16px; letter-spacing: .2em; text-indent: .2em; color: var(--ice); }
+#tip { bottom: calc(12.5% + env(safe-area-inset-bottom)); font-size: 16px; letter-spacing: .2em; text-indent: .2em; color: var(--ice); }
 
 #tools { position: fixed; z-index: 4; top: calc(12px + env(safe-area-inset-top)); right: 12px; display: flex; gap: 2px; }
 #tools button { width: 44px; height: 44px; display: grid; place-items: center; opacity: 0; pointer-events: none; transition: opacity .8s; }
@@ -85,3 +85,24 @@ button:focus-visible, .btn:focus-visible { outline: 1px solid var(--warm); outli
   #card.long .msg { font-size: 20px; line-height: 1.85; }
   #card.vlong .msg { font-size: 18px; line-height: 1.7; }
 }
+
+/* ---------- 走进雪谷 ---------- */
+#enter { left: 50%; right: auto; bottom: calc(3.5% + env(safe-area-inset-bottom)); transform: translateX(-50%); animation: none; color: var(--warm); font-size: 18px; white-space: nowrap; }
+#enter.show { pointer-events: auto; }
+#pins b, .pin { position: fixed; left: 0; top: 0; z-index: 2; opacity: 0; transition: opacity .35s; pointer-events: none; will-change: transform; }
+#pins b.on, .pin.on { opacity: 1; }
+#pins b { font-size: 17px; font-weight: 500; letter-spacing: .12em; text-indent: .12em; padding-bottom: 6px; white-space: nowrap; color: #fff; text-shadow: 0 0 10px rgba(3, 7, 18, .95), 0 1px 3px rgba(3, 7, 18, .9); }
+#nameFrom { color: var(--warm) !important; }
+#say { width: max-content; max-width: min(78vw, 340px); padding: 12px 18px; margin-top: -8px; font-size: 18px; line-height: 1.6; letter-spacing: .05em; color: #1a2234; background: rgba(246, 249, 255, .95); border-radius: 4px; }
+#act { display: flex; align-items: center; gap: 10px; padding: 8px 14px; font-size: 16px; letter-spacing: .08em; white-space: nowrap; color: #fff; background: rgba(8, 14, 30, .78); }
+#act.on { pointer-events: auto; }
+#act kbd { font: 14px ui-monospace, Consolas, monospace; color: #1c1508; background: var(--warm); padding: 2px 8px; border-radius: 3px; }
+#jump, .touch #act { display: none; }
+#stick { position: fixed; left: 0; top: 0; z-index: 2; pointer-events: none; }
+#stick::before { content: ""; position: absolute; left: -56px; top: -56px; width: 112px; height: 112px; border-radius: 50%; border: 1px solid rgba(220, 235, 255, .45); background: rgba(10, 18, 38, .28); }
+#stick i { position: absolute; left: -25px; top: -25px; width: 50px; height: 50px; border-radius: 50%; background: rgba(226, 238, 255, .62); }
+#stick[hidden] { display: none; }
+body.touch[data-stage="walk"] #jump { display: grid; place-items: center; position: fixed; z-index: 3; right: calc(22px + env(safe-area-inset-right)); bottom: calc(34px + env(safe-area-inset-bottom)); width: 62px; height: 62px; border-radius: 50%; border: 1px solid rgba(220, 235, 255, .5); background: rgba(10, 18, 38, .42); }
+#jump svg { width: 26px; height: 26px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+body.touch[data-stage="walk"] #act { display: flex; left: auto; top: auto; right: calc(20px + env(safe-area-inset-right)); bottom: calc(116px + env(safe-area-inset-bottom)); transform: none !important; padding: 14px 20px; font-size: 18px; color: #1c1508; background: var(--warm); border-radius: 26px; }
+.touch #act kbd { display: none; }

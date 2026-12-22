@@ -100,6 +100,20 @@
       const g = [60, 64, 67, 71, 72, 76, 79, 83, 84, 88, 91, 95, 96]; g.slice().reverse().forEach((m, i) => bell(m, t + i * .16, .10, Math.sin(i) * .6, 2.6));
     },
     boom(pan, d) { if (ok()) { const t = ac.currentTime + d; noise(t, 1.5, .34, 900, 60, pan); noise(t + .28, 1.3, .035, 9000, 3000, pan); } },
+    /* 走路时的小声音 */
+    fx(n) {
+      if (!ok()) return; const t = ac.currentTime, r = Math.random;
+      if (n === 'step') { noise(t, .10, .10 + r() * .04, 2600 + r() * 900, 500, r() * .2 - .1); noise(t + .045, .09, .06, 1500, 300, 0); }
+      else if (n === 'skate') noise(t, .34, .045, 6500, 1600, r() * .3 - .15);
+      else if (n === 'ice') { noise(t, .16, .14, 3000, 400, 0); bell(89, t, .02, 0, .5); }
+      else if (n === 'jump') noise(t, .14, .05, 900, 2200, 0);
+      else if (n === 'throw') noise(t, .18, .05, 1200, 3200, 0);
+      else if (n === 'splat') { noise(t, .16, .20, 2200, 260, 0); noise(t + .03, .22, .05, 5200, 1200, 0); }
+      else if (n === 'rustle') for (let i = 0; i < 5; i++) noise(t + i * .07 + r() * .04, .22, .05, 4200, 900, r() * .6 - .3);
+      else if (n === 'knock') for (const d of [0, .17, .34]) { noise(t + d, .07, .42, 620, 140, 0); bell(43, t + d, .12, 0, .12); }
+      else if (n === 'gift') { noise(t, .3, .06, 5000, 1500, 0); [79, 84, 88, 91].forEach((m, i) => bell(m, t + .18 + i * .08, .10, (i - 1.5) * .3, 2)); }
+      else if (n === 'crackle') noise(t, .03 + r() * .03, .05 + r() * .07, 3800, 900, r() * .5 - .25);
+    },
     whoosh() { if (ok()) noise(ac.currentTime, .9, .05, 700, 2600, 0); },
     toggle() { on = !on; if (!ac && on) start(); if (ac) { if (on) ac.resume(); master.gain.setTargetAtTime(on ? .9 : 0, ac.currentTime, .08); } return on; },
     hidden(h) { if (!ac) return; if (h) ac.suspend(); else if (on) { ac.resume(); if (playing) { idx = 0; nextT = ac.currentTime + .8; } } },

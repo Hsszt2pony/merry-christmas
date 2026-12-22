@@ -57,6 +57,16 @@
       if (i < seg && j < seg) { const a = j * (seg + 1) + i, b = a + seg + 1; idx.push(a, b, a + 1, a + 1, b, b + 1); }
     }
     W.ground = G.mesh({ attrs: [{ data: F(pos), size: 3 }, { data: F(nor), size: 3 }], index: new Uint32Array(idx), count: idx.length });
+    /* 小人踩的是真正画出来的那张网格，不是连续的高度函数，否则脚会悬空 */
+    const gx = [], gz = [];
+    for (let i = 0; i <= seg; i++) { const w = warp(i / seg * 2 - 1); gx.push(w); gz.push(w + 4); }
+    const cell = (a, v) => { let lo = 0, hi = seg; while (hi - lo > 1) { const m = (lo + hi) >> 1; if (a[m] <= v) lo = m; else hi = m; } return lo; };
+    W.groundAt = (x, z) => {
+      const i = cell(gx, x), j = cell(gz, z), u = (x - gx[i]) / (gx[i + 1] - gx[i]), v = (z - gz[j]) / (gz[j + 1] - gz[j]), h = (a, b) => pos[(b * (seg + 1) + a) * 3 + 1];
+      const a = h(i, j), b = h(i, j + 1), c = h(i + 1, j), d = h(i + 1, j + 1);
+      return u + v < 1 ? a + (c - a) * u + (b - a) * v : d + (b - d) * (1 - u) + (c - d) * (1 - v);
+    };
+    W.onLake = (x, z) => Math.hypot((x - LAKE.x) / LAKE.a, (z - LAKE.z) / LAKE.b) < 1.2;
     const lk = [], K = 64;
     for (let i = 0; i < K; i++) for (const t of [i, i + 1]) { const a = -t / K * TAU; if (t === i) lk.push(LAKE.x, LAKE.z); lk.push(LAKE.x + Math.cos(a) * LAKE.a * 1.22, LAKE.z + Math.sin(a) * LAKE.b * 1.22); }
     W.lake = G.mesh({ attrs: [{ data: F(lk), size: 2 }], count: K * 3 });
@@ -65,7 +75,7 @@
     const hs = [[-13.5, -7.5, 0.55, 1.0], [-20.5, -2.5, 0.95, 0.9], [11.8, -9.5, -0.5, 1.05], [19.5, -5.0, -0.85, 0.92], [27.5, -13.5, -0.6, 1.0], [-29.5, -13.0, 0.7, 1.05], [4.5, -23, -0.1, 1.05]];
     const hp = [], hn = [], hm = [];
     const smoke = [];
-    W.cabins = [];
+    W.cabins = []; W.boxes = []; W.seats = [];
     let base = [0, 0, 0], rot = 0, scl = 1;
     const put = (p, n, m) => {
       const c = Math.cos(rot), s = Math.sin(rot);
@@ -112,6 +122,7 @@
       box(0.65, 2.0, -0.72, 1.12, 3.65, -0.25, 3, sd); box(0.60, 3.65, -0.77, 1.17, 3.78, -0.20, 1, sd);
       const c = Math.cos(rot), s = Math.sin(rot), at = (x, y, z) => [base[0] + (x * c + z * s) * scl, base[1] + y * scl, base[2] + (-x * s + z * c) * scl];
       W.cabins.push([...at(0, 0.9, d + 0.9), 1]);
+      W.boxes.push({ x: base[0], y: base[1], z: base[2], rot, hw: w * scl, hd: d * scl, door: at(0, 1.62, d + 0.55) });
       const ch = at(0.88, 3.8, -0.48);
       for (let k = 0; k < 7; k++) smoke.push(...ch, k / 7 + i * 0.31);
     });
@@ -122,6 +133,16 @@
       const w = 0.26 + rnd() * 0.16, h = 0.24 + rnd() * 0.30, d = 0.24 + rnd() * 0.12;
       box(-w, 0, -d, w, h, d, 5, i % 3); box(-w - 0.01, 0, -0.045, w + 0.01, h + 0.012, 0.045, 6, 0); box(-0.045, 0, -d - 0.01, 0.045, h + 0.012, d + 0.01, 6, 0);
       box(-0.10, h, -0.03, -0.01, h + 0.09, 0.03, 6, 0); box(0.01, h, -0.03, 0.10, h + 0.09, 0.03, 6, 0);
+    }
+    /* 篝火：一圈石头、几根柴、两条长凳 */
+    const fx = 6.0, fz = -3.4; W.fire = [fx, height(fx, fz), fz]; scl = 1;
+    for (let i = 0; i < 10; i++) { const a = i / 10 * TAU; base = [fx + Math.cos(a) * 0.46, W.fire[1] - 0.04, fz + Math.sin(a) * 0.46]; rot = -a + i; const s = 0.085 + 0.03 * Math.sin(i * 5.1); box(-s, 0, -s * 0.8, s, s * 1.5, s * 0.8, 3, 0); }
+    for (let i = 0; i < 4; i++) { base = [fx, W.fire[1] + 0.02 + i * 0.045, fz]; rot = i * 0.8 + 0.3; box(-0.34, 0, -0.045, 0.34, 0.085, 0.045, 0, 0.3); }
+    for (const [dx, dz, r] of [[-0.35, -1.45, 0.24], [-1.55, 0.25, 1.75]]) {
+      base = [fx + dx, height(fx + dx, fz + dz) - 0.06, fz + dz]; rot = r;
+      box(-0.62, 0.16, -0.17, 0.62, 0.30, 0.17, 0, 0.7); box(-0.46, 0, -0.12, -0.34, 0.16, 0.12, 0, 0.2); box(0.34, 0, -0.12, 0.46, 0.16, 0.12, 0, 0.2);
+      box(0.28, 0.30, -0.15, 0.60, 0.335, 0.15, 1, 0);
+      W.seats.push([fx + dx - Math.cos(r) * 0.12, base[1] + 0.3, fz + dz + Math.sin(r) * 0.12]);
     }
     W.houses = G.mesh({ attrs: [{ data: F(hp), size: 3 }, { data: F(hn), size: 3 }, { data: F(hm), size: 4 }], count: hp.length / 3 });
 
@@ -153,7 +174,16 @@
       const near = sm(60, 18, r), s = (3.4 + rnd() * 4.4) * (1 - 0.18 * near);
       pines.push([x, height(x, z) - 0.15, z, s, rnd() * TAU, 0.85 + rnd() * 0.5, r]);
     }
+    { // 湖的南岸：飞进来的镜头会从上面掠过，树矮一些
+      const r2 = Crystal.rng(4242);
+      for (let k = 0; k < 900; k++) {
+        const x = (r2() - 0.5) * 96, z = 47 + r2() * 42; if (lakeD(x, z) < 1.16 || (Math.abs(x) >= 34 && z < 56) || NZ.fbm(x * 0.05 + 30, z * 0.05) < 0.45) continue;
+        if (pines.some((p) => Math.hypot(p[0] - x, p[2] - z) < 1.7)) continue;
+        pines.push([x, height(x, z) - 0.15, z, 2.6 + r2() * 2.4, r2() * TAU, 0.85 + r2() * 0.5, Math.hypot(x, z)]); if (pines.length > want + (tier ? 260 : 130)) break;
+      }
+    }
     pines.sort((a, b) => a[6] - b[6]);
+    W.pineList = pines.map((p) => ({ x: p[0], y: p[1], z: p[2], s: p[3], r: 0.25 * p[3] * p[5], cool: 0 }));
     const I = [], J = [];
     for (const p of pines) { I.push(p[0], p[1], p[2], p[3]); J.push(p[4], p[5]); }
     const pine = (n) => G.mesh({ attrs: [{ data: F(pp), size: 3 }, { data: F(pn), size: 3 }, { data: F(I), size: 4, div: 1 }, { data: F(J), size: 2, div: 1 }], count: pp.length / 3, inst: n });
