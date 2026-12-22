@@ -41,7 +41,7 @@
   const PKEYS = ['rho', 'beta', 'alpha', 'theta', 'kappa', 'mu', 'gamma'];
   const ORDER = ['sector', 'star', 'fern', 'broad', 'plate'];
 
-  /* 一个字一层云：[{ch, kind, zh, T, H, r0, r1, p}]，半径 r0→r1 归这个字管 */
+  /* 一个字一层云：[{kind, r0, r1, p}]，半径 r0→r1 归这个字管 */
   function weather(name, seed) {
     const chars = Array.from(String(name || '').trim());
     const list = chars.length ? chars : ['', '', ''];
@@ -59,10 +59,7 @@
       p.rho *= 0.96 + 0.09 * b;
       p.beta *= 0.96 + 0.09 * a;
       out.push({
-        ch: list[i], kind, zh: k.zh,
-        T: k.T[0] + (k.T[1] - k.T[0]) * a,
-        H: k.H[0] + (k.H[1] - k.H[0]) * b,
-        r0: R0 + (1 - R0) * i / n, r1: R0 + (1 - R0) * (i + 1) / n, p,
+        kind, r0: R0 + (1 - R0) * i / n, r1: R0 + (1 - R0) * (i + 1) / n, p,
       });
       prev = kind;
     }

@@ -11,8 +11,9 @@
 
   window.makeWalker = function (G, W, o) {
     const { gl } = G, mesh = bodyMesh(G), snowMesh = manMesh(G), R = Math.random, hit = (n) => o.sound(n);
-    const surf = (x, z) => { const g = W.groundAt(x, z); return W.onLake(x, z) && g < 0 ? { y: 0, ice: true } : { y: g, ice: false }; };
-    const slope = (x, z) => { const e = .3; return [(W.groundAt(x + e, z) - W.groundAt(x - e, z)) / (2 * e), (W.groundAt(x, z + e) - W.groundAt(x, z - e)) / (2 * e)]; };
+    const room = makeRoom(G, { from: o.from, leave: () => o.leaveRoom(), peek: (i) => o.peek(i), sparks: (p, n) => { for (let i = 0; i < n; i++) bit(3, [p[0] + (R() - .5) * .4, p[1] + .2, p[2] + .1], [(R() - .5) * .8, .8 + R() * 1.1, R() * .3], .010 + R() * .010, .5 + R() * .7, 0, 0); }, greet: (h, t) => o.say(t, () => [h.p[0], h.p[1] + 1.76, h.p[2]], 4.5) });
+    const outside = (x, z) => { const g = W.groundAt(x, z); return W.onLake(x, z) && g < 0 ? { y: 0, ice: true } : { y: g, ice: false }; }, surf = (x, z) => (room.on ? room.surf() : outside(x, z));
+    const slope = (x, z) => { if (room.on) return [0, 0]; const e = .3; return [(W.groundAt(x + e, z) - W.groundAt(x - e, z)) / (2 * e), (W.groundAt(x, z + e) - W.groundAt(x, z - e)) / (2 * e)]; };
 
     const me = makeBody(3.1, .9, -.35, o.seed);
     const pal = o.from ? makeBody(W.fire[0] + 1.35, W.fire[2] + .75, -2.0, Crystal.seedOf(o.from) + (Crystal.seedOf(o.from) % 6 === o.seed % 6 ? 1 : 0)) : null;
@@ -89,6 +90,7 @@
       for (let i = 0; i < (strong ? 46 : 22); i++) { const h = .18 + R() * .62, a = R() * TAU, r = p.r * (1 - h) * 1.1; bit(0, [p.x + Math.cos(a) * r, p.y + p.s * h, p.z + Math.sin(a) * r], [0, -.2 - R(), 0], .05 + R() * .16, 1.0 + R() * .9, 4.2, .25); }
     }
     function collide(b, pad = 0) {
+      if (room.on) { room.collide(b); return; }
       const push = (nx, nz, d) => { b.p[0] += nx * d; b.p[2] += nz * d; const vn = b.v[0] * nx + b.v[1] * nz; if (vn < 0) { b.v[0] -= nx * vn; b.v[1] -= nz * vn; } };
       const circle = (x, z, r) => { const dx = b.p[0] - x, dz = b.p[2] - z, l = Math.hypot(dx, dz); r += pad; if (l < r && l > 1e-4) push(dx / l, dz / l, r - l); };
       circle(0, -1, 2.95); circle(W.fire[0], W.fire[2], .72); if (pal) circle(pal.p[0], pal.p[2], .42);
@@ -107,7 +109,7 @@
     let land = 0;
     const LINES = ['门没锁，炉子还热着。', '给你留了一碗热汤。', '嘘，孩子刚睡着。你也早点睡。', '雪天路滑，慢慢走。', '姜饼刚出炉，小心烫。', '湖边那棵树，今晚是为你亮的。', '明年也来敲门吧。'];
     const GIFTS = ['一双手套，正好是你的大小。', '一小罐星星，拧开就飞走了。', '一张空白的纸，写着：明年由你来写。', '一盒火柴，最后一根留给你。'];
-    const words = o.msg.split('\n').map((s) => s.trim()).filter(Boolean); let wi = -1, gi = 0, knock = null, action = null, still = 0, angel = -1, breath = 2; const trail = [null, null];
+    const words = o.msg.split('\n').map((s) => s.trim()).filter(Boolean); if (o.letter && !o.typed) words.splice(0, words.length, '想说的话，我写在雪地上了。', '就在树的左边，去看看吧。'); let wi = -1, gi = 0, knock = null, welcome = null, action = null, still = 0, angel = -1, breath = 2; const trail = [null, null];
     const knockLight = W.cabins.map(() => 0);
 
     function pick() {
@@ -119,7 +121,10 @@
         const m = unfinished(); return m && b.r >= m.r0 * .56 && Math.hypot(m.p[0] - b.p[0], m.p[2] - b.p[2]) < m.r0 + b.r + .75 ? { text: '放上去，当脑袋', p: [m.p[0], m.p[1] + m.r0 * 2 + .3, m.p[2]], go: place } : null;
       }
       const c = [], add = (p, r, text, go, w) => { const d = Math.hypot(p[0] - me.p[0], p[2] - me.p[2]); if (d < r) c.push({ d: d / r + (w || 0), p, text, go }); };
-      if (!o.talking()) W.boxes.forEach((h, i) => add(h.door, 1.7, '敲门', () => { if (knock) return; hit('knock'); knock = { i, t: 0 }; face(h.x, h.z); }));
+      if (room.on) { room.pick(add, me, face, o.say, hit); return c.sort((a, b) => a.d - b.d)[0] || null; }
+      if (o.letter) add(M.add(o.letter, [0, .75, 0]), 3.3, '读雪地上的字', () => o.read(), .35);
+      if (welcome && welcome.t > 0) add(W.boxes[welcome.i].door, 1.9, '进屋坐坐', () => o.enterRoom(welcome.i), -.5);
+      else if (!o.talking()) W.boxes.forEach((h, i) => add(h.door, 1.7, '敲门', () => { if (knock) return; hit('knock'); knock = { i, t: 0 }; face(h.x, h.z); }));
       if (pal) add([pal.p[0], pal.p[1] + 1.75, pal.p[2]], 2.6, wi < 0 ? `和${o.from}说话` : wi < words.length - 1 ? '继续听' : '再听一遍', () => { wi = (wi + 1) % words.length; pal.talk = 6; face(pal.p[0], pal.p[2]); o.say(words[wi], () => [pal.p[0], pal.p[1] + 1.72, pal.p[2]], 7); });
       add([0, 1.7, -1], 4.1, '拆一件礼物', () => { hit('gift'); face(0, -1); const p = me.p.slice(); o.say(GIFTS[gi++ % GIFTS.length], () => [me.p[0], me.p[1] + 1.95, me.p[2]], 5); o.celebrate(p); }, .25);
       for (const m of men) if (m.step > 0 && !m.lift) {
@@ -199,7 +204,7 @@
       else {
         me.brake = me.edge = 0; me.w *= Math.exp(-dt * 6); me.effort *= Math.exp(-dt * 6);
         const g = slope(me.p[0], me.p[2]), uphill = mv ? (g[0] * inp.x + g[1] * inp.z) / mv : 0; let wx = go ? inp.x : 0, wz = go ? inp.z : 0;
-        let top = (inp.run ? 5.0 : 3.5) * clamp(1.12 - Math.max(0, uphill) * .85, .12, 1.12);
+        let top = (room.on ? .62 : 1) * (inp.run ? 5.0 : 3.5) * clamp(1.12 - Math.max(0, uphill) * .85, .12, 1.12);
         if (ball) { // 推着雪球：只能往前顶，转弯也慢；雪球越大越沉
           if (go) me.yaw += clamp(angTo(me.yaw, Math.atan2(wx, wz)) * 4, -2.6, 2.6) * dt;
           const f = mv * Math.max(0, Math.cos(go ? angTo(me.yaw, Math.atan2(wx, wz)) : 0)); top *= .74 - .5 * ball.r; wx = go ? Math.sin(me.yaw) * f : 0; wz = go ? Math.cos(me.yaw) * f : 0;
@@ -211,7 +216,7 @@
       if (inp.jump && !me.air && !busy && !ball) { me.vy = 3.7; me.air = true; hit('jump'); if (ice && sp > 2) me.spin = { t: 0, T: .66, n: 1, air: true }; }
       if (me.air) {
         me.vy -= 10.5 * dt; me.p[1] += me.vy * dt;
-        if (me.p[1] <= S.y + sink && me.vy < 0) { me.air = false; me.p[1] = S.y + sink; me.squat = .13; hit(S.ice ? 'ice' : 'step'); if (S.ice) puff([me.p[0], .03, me.p[2]], 8, 1.1, .05); else { puff(me.p, 12, 1.2, .10); land = 2; } }
+        if (me.p[1] <= S.y + sink && me.vy < 0) { me.air = false; me.p[1] = S.y + sink; me.squat = .13; hit(S.ice ? 'ice' : 'step'); if (S.ice) puff([me.p[0], .03, me.p[2]], 8, 1.1, .05); else if (!room.on) { puff(me.p, 12, 1.2, .10); land = 2; } }
       } else me.p[1] += (S.y + sink - me.p[1]) * ease(dt, 22);
       // 转体：空中一周，或者原地几圈
       if (me.spin) {
@@ -232,10 +237,10 @@
       const before = Math.floor(me.phase / Math.PI - .5); let print = -1;
       if (!me.air && !ice) me.phase += dt * (sp * 5.0 + (sp > .2 ? 1.6 : 0));
       const now = Math.floor(me.phase / Math.PI - .5);
-      if (now !== before && sp > .35 && !me.air && !ice) { print = ((now % 2) + 2) % 2; hit('step'); if (sp > 3) puff(me.p, 3, .7, .07); }
+      if (now !== before && sp > .35 && !me.air && !ice) { print = ((now % 2) + 2) % 2; hit(room.on ? 'wood' : 'step'); if (sp > 3 && !room.on) puff(me.p, 3, .7, .07); }
       // 坐、躺
       me.sit += ((me.goSit && Math.hypot(me.goSit[0] - me.p[0], me.goSit[2] - me.p[2]) < .25 ? 1 : 0) - me.sit) * ease(dt, 6);
-      if (me.goSit) { const g = me.goSit; me.p[0] += (g[0] - me.p[0]) * ease(dt, 6); me.p[2] += (g[2] - me.p[2]) * ease(dt, 6); me.turn = Math.atan2(W.fire[0] - me.p[0], W.fire[2] - me.p[2]); }
+      if (me.goSit) { const g = me.goSit; me.p[0] += (g[0] - me.p[0]) * ease(dt, 6); me.p[2] += (g[2] - me.p[2]) * ease(dt, 6); const f = g.face || W.fire; me.turn = Math.atan2(f[0] - me.p[0], f[2] - me.p[2]); }
       me.lie += ((me.goLie ? 1 : 0) - me.lie) * ease(dt, me.goLie ? 4 : 5);
       if (me.goLie && me.lie > .8) {
         const c = Math.cos(me.yaw), s = Math.sin(me.yaw), x = me.p[0] - s * .55, z = me.p[2] - c * .55;
@@ -246,20 +251,20 @@
       // 写字的时候看着笔尖
       if (me.pen) { const dx = me.pen[0] - me.p[0], dz = me.pen[2] - me.p[2], d = Math.hypot(dx, dz); me.turn = Math.atan2(dx, dz) - .14 / Math.max(.5, d); me.point += (clamp(Math.atan2(d, .95 + me.p[1] - me.pen[1]) - .12, .3, 1.45) - me.point) * ease(dt, 10); }
       me.throwT += dt; if (me.pending && me.throwT > .16) { toss(at(me.m.subarray(32, 48), [0, -.36, 0]), me.pending, 'me'); me.pending = null; hit('throw'); }
-      breath -= dt; if (breath < 0) { breath = sp > 3 ? .9 : 2.6; const f = [Math.sin(me.yaw), 0, Math.cos(me.yaw)], q = M.add(M.add(me.p, [0, .98, 0]), f, .22); for (let i = 0; i < 4; i++) bit(2, q, [f[0] * .35 + R() * .1, .16 + R() * .1, f[2] * .35 + R() * .1], .05 + R() * .04, 1.3, -.1, .16); }
+      breath -= dt; if (breath < 0 && !room.on) { breath = sp > 3 ? .9 : 2.6; const f = [Math.sin(me.yaw), 0, Math.cos(me.yaw)], q = M.add(M.add(me.p, [0, .98, 0]), f, .22); for (let i = 0; i < 4; i++) bit(2, q, [f[0] * .35 + R() * .1, .16 + R() * .1, f[2] * .35 + R() * .1], .05 + R() * .04, 1.3, -.1, .16); }
       { // 头会先转过去：转弯时看弯心，有人说话时看着对方
         const lookAt = pal && pal.talk > 0 ? pal.p : null, w = lookAt ? clamp(angTo(me.yaw, Math.atan2(lookAt[0] - me.p[0], lookAt[2] - me.p[2])), -.9, .9) : clamp(me.w * .26, -.6, .6) * me.ice - me.edge * me.ice * .8;
         me.look += (w - me.look) * ease(dt, 6);
       }
-      pose(me, dt, true);
+      pose(me, dt, true); if (room.on) room.update(dt, me, bit);
       if (print >= 0) foot(print); if (land) { foot(0); foot(1); land = 0; }
       blades(sp); lift(dt); for (const m of men) poseMan(m, dt);
 
       // 寄信的人
       if (pal) {
         const dx = me.p[0] - pal.p[0], dz = me.p[2] - pal.p[2], d = Math.hypot(dx, dz);
-        pal.talk = Math.max(0, (pal.talk || 0) - dt); pal.throwT += dt; pal.p[1] = surf(pal.p[0], pal.p[2]).y - .03;
-        if (inp.on && d < 9) { const w = angTo(pal.yaw, Math.atan2(dx, dz)); pal.yaw += w * ease(dt, 3); if (d < 7.5 && !pal.met) { pal.met = true; pal.hello = 2.6; } }
+        pal.talk = Math.max(0, (pal.talk || 0) - dt); pal.throwT += dt; pal.p[1] = outside(pal.p[0], pal.p[2]).y - .03;
+        if (inp.on && d < 9 && !room.on) { const w = angTo(pal.yaw, Math.atan2(dx, dz)); pal.yaw += w * ease(dt, 3); if (d < 7.5 && !pal.met) { pal.met = true; pal.hello = 2.6; } }
         pal.hello = Math.max(0, (pal.hello || 0) - dt); pal.wave += ((pal.hello > 0 ? 1 : 0) - pal.wave) * ease(dt, 7);
         pal.nod += ((pal.talk > 0 ? .07 * Math.sin(pal.t * 4) : 0) - pal.nod) * ease(dt, 8);
         if (pal.back !== undefined && (pal.back -= dt) < 0) { pal.back = undefined; pal.throwT = 0; pal.pending = M.add(me.p, [me.v[0] * .4, .75, me.v[1] * .4]); }
@@ -280,12 +285,13 @@
         if (boom) { balls.splice(i, 1); if (boom !== 'gone') { puff(b.p, 16, 1.7, .085); hit('splat'); } } else if (R() < .5) bit(0, b.p, [0, 0, 0], .025, .4, 1, 0);
       }
       // 敲门之后：灯亮一点，过一会儿有人应
-      if (knock) { knock.t += dt; if (knock.t > .9 && !knock.said) { knock.said = true; knockLight[knock.i] = 1; const h = W.boxes[knock.i]; o.say(LINES[knock.i % LINES.length], () => h.door, 5); } if (knock.t > 2) knock = null; }
+      if (knock) { knock.t += dt; if (knock.t > .9 && !knock.said) { knock.said = true; knockLight[knock.i] = 1; welcome = { i: knock.i, t: 14 }; const h = W.boxes[knock.i]; o.say(LINES[knock.i % LINES.length], () => h.door, 5); } if (knock.t > 2) knock = null; }
+      if (welcome) welcome.t -= dt;
       for (let i = 0; i < knockLight.length; i++) knockLight[i] *= Math.exp(-dt * .28);
       for (const p of near) if (p.cool > 0) p.cool -= dt;
       shake[2] *= Math.exp(-dt * 1.9);
       if (R() < dt * 9) bit(3, [W.fire[0] + (R() - .5) * .4, W.fire[1] + .35, W.fire[2] + (R() - .5) * .4], [(R() - .5) * .5, 1.1 + R() * 1.2, (R() - .5) * .5], .013 + R() * .013, 1.0 + R() * 1.1, -.25, 0);
-      if (inp.on && R() < dt * 5 && Math.hypot(me.p[0] - W.fire[0], me.p[2] - W.fire[2]) < 6) hit('crackle');
+      if (inp.on && R() < dt * 5 && (room.on || Math.hypot(me.p[0] - W.fire[0], me.p[2] - W.fire[2]) < 6)) hit('crackle');
 
       let n = 0;
       for (const b of bits) if (b.l > 0) {
@@ -296,17 +302,17 @@
       for (const b of balls) if (n < NB) { bA.set([b.p[0], b.p[1], b.p[2], .062], n * 4); bB.set([1, 1, 0, 0], n * 4); n++; }
       api.bits = n; if (n) { bitMesh.update(1, bA.subarray(0, n * 4), 0); bitMesh.update(2, bB.subarray(0, n * 4), 0); }
       const shadow = (i, b) => { const s = surf(b.p[0], b.p[2]), up = Math.max(0, b.p[1] - s.y); writeMark(i, b.p[0] - MOON[0] * .5, s.y, b.p[2] - MOON[2] * .5, Math.atan2(-MOON[0], -MOON[2]), 4, .27 + .3 * b.lie, .85 - .1 * b.sit, .55 * clamp(1 - up, .2, 1)); };
-      shadow(0, me); if (pal) shadow(1, pal); else writeMark(1, 0, -99, 0, 0, 4, .01, .01, 0);
-      const blob = (i, x, z, r, len) => writeMark(i, x - MOON[0] * r * .9, surf(x, z).y, z - MOON[2] * r * .9, Math.atan2(-MOON[0], -MOON[2]), 4, r * 1.25, len, .62), none = (i) => writeMark(i, 0, -99, 0, 0, 4, .01, .01, 0);
+      if (room.on) { const flat = (i, b) => writeMark(i, b.p[0], room.origin[1] + .026, b.p[2], 0, 4, .30, .30, .60 * clamp(1 - (b.p[1] - room.origin[1]), .2, 1)); flat(0, me); flat(1, room.host); } else shadow(0, me); if (room.on) ; else if (pal) shadow(1, pal); else writeMark(1, 0, -99, 0, 0, 4, .01, .01, 0);
+      const blob = (i, x, z, r, len) => writeMark(i, x - MOON[0] * r * .9, outside(x, z).y, z - MOON[2] * r * .9, Math.atan2(-MOON[0], -MOON[2]), 4, r * 1.25, len, .62), none = (i) => writeMark(i, 0, -99, 0, 0, 4, .01, .01, 0);
       for (let i = 0; i < MEN; i++) if (men[i]) blob(2 + i, men[i].p[0], men[i].p[2], men[i].r0, men[i].step ? 1.05 : .72); else none(2 + i);
       if (ball) blob(2 + MEN, ball.p[0], ball.p[2], ball.r, ball.r * 1.7); else none(2 + MEN);
       action = inp.on ? pick() : null;
     }
-    const foot = (i) => { const f = me.feet[i], x = f.p[0], z = f.p[2], q = surf(x, z); if (!q.ice) mark(x, q.y, z, f.yaw, 0, .115, .20, 1); };
+    const foot = (i) => { if (room.on) return; const f = me.feet[i], x = f.p[0], z = f.p[2], q = surf(x, z); if (!q.ice) mark(x, q.y, z, f.yaw, 0, .115, .20, 1); };
 
     /* 屏幕上点了一下：沿视线找到落点，把雪球扔过去 */
     function throwAt(ro, rd) {
-      if (me.pending || me.goLie || me.goSit || me.pen || ball || me.spin) return;
+      if (me.pending || me.goLie || me.goSit || me.pen || ball || me.spin || room.on) return;
       let p = M.add(ro, rd, 40);
       for (let t = 1; t < 46; t += .25) {
         const q = M.add(ro, rd, t); if (Math.hypot(q[0] - me.p[0], q[2] - me.p[2]) < .5) continue;
@@ -322,15 +328,19 @@
       return dist;
     }
     const api = {
-      me, pal, balls, men, W, update, throwAt, clearDist, surf, bits: 0, say: null, build, drop, get ball() { return ball; },
+      me, pal, balls, men, W, room, update, throwAt, clearDist, surf, bits: 0, say: null, build, drop, get ball() { return ball; },
       scratch(p) { if (R() < .6) bit(0, [p[0], p[1] + .02, p[2]], [(R() - .5) * .9, .5 + R() * .7, (R() - .5) * .9], .018 + R() * .03, .3 + R() * .35, 4, .15); },
       save: () => men.map((m) => [m.p.map((x) => +x.toFixed(2)), m.yaw, m.r0, m.r1, m.q0, m.q1, m.step, m.c].map((x) => (typeof x === 'number' ? +x.toFixed(3) : x))),
       load(list) { list.slice(-MEN).forEach(([p, yaw, r0, r1, q0, q1, step, c]) => { const m = newMan({ p: [+p[0], surf(+p[0], +p[2]).y, +p[2]], yaw: +yaw, r0: +r0, r1: +r1, q0, q1, step: clamp(step | 0, 0, 5), c: c & 3, pop: [9, 9, 9, 9, 9, 9] }); poseMan(m, 0); men.push(m); }); },
+      /* 进出屋子：外面站在哪儿先记下，出来时还站在那家门口 */
+      enterRoom(i) { drop(); me.goSit = null; me.turn = undefined; balls.length = 0; me.pending = null; room.enter(i, me); me.p[1] = room.origin[1]; for (const b of bits) b.l = 0; },
+      leaveRoom() { const h = W.boxes[room.S.i], f = [Math.sin(h.rot), Math.cos(h.rot)]; room.on = false; me.goSit = null; me.turn = undefined; me.v = [0, 0]; me.p = [h.door[0] + f[0] * .9, 0, h.door[2] + f[1] * .9]; me.p[1] = surf(me.p[0], me.p[2]).y; me.yaw = me.head = Math.atan2(f[0], f[1]); welcome = { i: room.S.i, t: 10 }; for (const b of bits) b.l = 0; return me.yaw; },
+      spark(p) { for (let i = 0; i < 2; i++) bit(3, [p[0], p[1] + .04, p[2]], [(R() - .5) * .7, .3 + R() * .8, (R() - .5) * .7], .007 + R() * .009, .4 + R() * .7, .6, 0); },
       act() { if (action) action.go(); }, get action() { return action; }, get shake() { return shake; },
       light: (i) => 1 + knockLight[i] * 1.1,
       halt() { drop(); me.goSit = null; me.goLie = false; me.pen = me.spin = null; me.brake = 0; me.v = [0, 0]; },
       reset() { Object.assign(me, makeBody(3.1, .9, -.35, o.seed)); me.p[1] = surf(me.p[0], me.p[2]).y; wi = -1; if (pal) pal.met = false; },
-      drawBodies(P, U) { for (const b of [me, pal]) if (b) { P.use(U, { uB: b.m, uK: b.colors, uBlink: Math.sin(b.t * .9 + 1) > .985 || (b === me && b.goLie && b.lie > .9 && Math.sin(b.t * .5) > .2) ? 1 : 0 }); mesh.draw(); } },
+      drawBodies(P, U, inside) { for (const b of inside ? [me, room.host] : [me, pal]) if (b) { P.use(U, { uB: b.m, uK: b.colors, uBlink: Math.sin(b.t * .9 + 1) > .985 || (b === me && b.goLie && b.lie > .9 && Math.sin(b.t * .5) > .2) ? 1 : 0 }); mesh.draw(); } },
       drawSnowmen(P, U) {
         for (const m of men) { P.use(U, { uB: m.m, uK: m.colors, uBlink: 0 }); snowMesh.draw(); }
         const one = (p, r, q) => { rollM.set(mul(FIG.Tr(p[0], p[1], p[2]), FIG.Rq(q), FIG.Sc(r)), 0); P.use(U, { uB: rollM, uK: rollC, uBlink: 0 }); snowMesh.draw(); };

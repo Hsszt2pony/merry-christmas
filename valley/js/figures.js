@@ -35,19 +35,26 @@
       const b = v * Math.PI, n = [Math.cos(a) * Math.sin(b), Math.cos(b), Math.sin(a) * Math.sin(b)];
       return [[c[0] + n[0] * r[0], c[1] + n[1] * r[1], c[2] + n[2] * r[2]], [n[0] / r[0], n[1] / r[1], n[2] / r[2]]];
     });
-    const lathe = (part, m, pr) => { // 轮廓自下而上给出，法线朝外
+    const lathe = (part, m, pr, o = [0, 0, 0]) => { // 轮廓自下而上给出，法线朝外
       const n = pr.length - 1;
       grid(part, m, 18, n, (a, v) => {
         const i = Math.round(v * n), p = pr[i], u = pr[Math.max(0, i - 1)], w = pr[Math.min(n, i + 1)], dr = w[0] - u[0], dy = w[1] - u[1];
-        return [[Math.cos(a) * p[0], p[1], Math.sin(a) * p[0]], [Math.cos(a) * dy, -dr, Math.sin(a) * dy]];
+        return [[o[0] + Math.cos(a) * p[0], o[1] + p[1], o[2] + Math.sin(a) * p[0]], [Math.cos(a) * dy, -dr, Math.sin(a) * dy]];
       });
     };
     const stick = (part, m, a, b, r0, r1) => { // 从 a 到 b 的一根棍，两头收圆
       const d = M.norm(M.sub(b, a)), u = M.norm(M.cross(d, Math.abs(d[1]) > .9 ? [1, 0, 0] : [0, 1, 0])), w = M.cross(d, u), S = [[0, 0], [.01, .8], [.05, 1], [.5, 1], [.95, 1], [.99, .8], [1, 0]];
       grid(part, m, 9, 6, (t, v) => { const s = S[Math.round(v * 6)], r = mix(r0, r1, s[0]) * s[1], n = M.add(u.map((x) => x * Math.cos(t)), w, Math.sin(t)); return [M.add(M.add(a, M.sub(b, a), s[0]), n, r), M.add(n, d, s[0] < .02 ? -1 : s[0] > .98 ? 1 : 0)]; });
     };
+    const box = (part, m, c, h) => { // 中心、半边长
+      for (let ax = 0; ax < 3; ax++) for (const s of [1, -1]) {
+        const u = (ax + 1) % 3, v = (ax + 2) % 3, n = [0, 0, 0]; n[ax] = s;
+        const q = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([a, b]) => { const p = [0, 0, 0]; p[ax] = c[ax] + s * h[ax]; p[u] = c[u] + a * h[u]; p[v] = c[v] + b * h[v]; return p; });
+        for (const i of s > 0 ? [0, 1, 2, 0, 2, 3] : [0, 2, 1, 0, 3, 2]) { P.push(...q[i]); N.push(...n); K.push(part, m); }
+      }
+    };
     const done = (G) => { const F = (a) => new Float32Array(a); return G.mesh({ attrs: [{ data: F(P), size: 3 }, { data: F(N), size: 3 }, { data: F(K), size: 2 }], count: P.length / 3 }); };
-    return { grid, ell, lathe, stick, done };
+    return { grid, ell, lathe, stick, box, done };
   }
 
   /* 小人：0 身体 1 头 2 左臂 3 右臂 4 5 大腿 6 围巾尾 7 灯笼 8 树枝 9 10 小腿 11 12 脚 13 14 冰刀 */
@@ -216,5 +223,5 @@
     put(4, s(mul(D, arm(wv)), 4)); put(5, s(D, 4)); put(6, s(H, 5)); put(7, s(H, 5));
   }
 
-  window.FIG = { Tr, Rx, Ry, Rz, Sc, Rq, mul, at, PARTS, NONE, bodyMesh, manMesh, dressMan, makeBody, pose, poseMan };
+  window.FIG = { Tr, Rx, Ry, Rz, Sc, Rq, mul, at, PARTS, NONE, sculpt, bodyMesh, manMesh, dressMan, makeBody, pose, poseMan };
 })();

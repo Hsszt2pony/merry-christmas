@@ -13,21 +13,8 @@
 <canvas id="gl" aria-label="雪夜场景"></canvas>
 
 <section id="title" class="ui">
-  <p class="quote">雪是天空寄来的信</p>
-  <p class="cite">中谷宇吉郎</p>
   <p class="addr" id="addr"></p>
   <button class="hint" id="open">轻触，拆开</button>
-</section>
-
-<section id="grow" class="ui" aria-live="polite">
-  <div id="chars"></div>
-  <p id="air"></p>
-</section>
-
-<section id="done" class="ui">
-  <p class="d1" id="doneL1"></p>
-  <p class="d2" id="doneL2"></p>
-  <button class="hint" id="drop">让它落下去</button>
 </section>
 
 <section id="card" class="ui" aria-live="polite">
@@ -35,6 +22,8 @@
   <p class="msg" id="cardMsg"></p>
   <p class="from" id="cardFrom"></p>
 </section>
+
+<section id="letter" class="ui"><button class="hint" id="keep">收好这封信</button></section>
 
 <button id="enter" class="ui hint">走进雪谷</button>
 
@@ -67,14 +56,18 @@
   <img id="shotImg" alt="你的雪花明信片">
   <div class="row"><a id="shotDl" class="btn" download>保存图片</a><button id="shotClose" class="btn">关闭</button></div>
 </div>
+<svg id="paper" hidden aria-hidden="true"><polygon points=""/></svg>
+<div id="frost" aria-hidden="true"></div>
 <div id="veil"></div>
 
 <script src="js/crystal.js"></script>
+<script src="js/ink.js"></script>
 <script src="js/gl.js"></script>
 <script src="js/shaders.js"></script>
 <script src="js/world.js"></script>
 <script src="js/figures.js"></script>
 <script src="js/snowpad.js"></script>
+<script src="js/room.js"></script>
 <script src="js/walker.js"></script>
 <script src="js/audio.js"></script>
 <script src="js/main.js"></script>

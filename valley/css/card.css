@@ -17,25 +17,9 @@ button:focus-visible, .btn:focus-visible { outline: 1px solid var(--warm); outli
 @keyframes breathe { 50% { opacity: .42; } }
 
 #title { inset: 0; }
-#title .quote { position: absolute; left: 0; right: 0; top: 19%; font-size: clamp(27px, 7.2vw, 46px); letter-spacing: .20em; text-indent: .20em; font-weight: 500; }
-#title .cite { position: absolute; left: 0; right: 0; top: calc(19% + clamp(52px, 13vw, 82px)); font-size: 15px; letter-spacing: .3em; text-indent: .3em; color: rgba(220, 235, 255, .72); }
-#title .addr { position: absolute; left: 0; right: 0; bottom: 25%; font-size: clamp(18px, 4.8vw, 24px); letter-spacing: .16em; }
+#title .addr { position: absolute; left: 0; right: 0; bottom: 25%; font-size: clamp(21px, 5.6vw, 32px); letter-spacing: .14em; }
 #title .addr b { font-weight: 600; color: var(--warm); }
 #title .hint { position: absolute; left: 50%; transform: translateX(-50%); bottom: 13%; white-space: nowrap; }
-
-#grow { bottom: calc(6.5% + env(safe-area-inset-bottom)); }
-#chars { display: flex; justify-content: center; flex-wrap: wrap; gap: 0 clamp(8px, 2.4vw, 22px); }
-#chars span { position: relative; font-size: clamp(30px, 8.4vw, 50px); line-height: 1.5; color: rgba(214, 230, 255, .30); transition: color .9s, text-shadow .9s; }
-#chars.long span { font-size: clamp(20px, 5.2vw, 32px); }
-#chars span.on { color: #fff; text-shadow: 0 0 26px rgba(168, 214, 255, .95), 0 0 4px rgba(255, 255, 255, .5); }
-#chars span.past { color: rgba(226, 238, 255, .80); }
-#chars span::after { content: ""; position: absolute; left: 8%; right: 8%; bottom: 0; height: 1px; background: var(--warm); transform: scaleX(var(--k, 0)); transform-origin: left; }
-#air { margin-top: 16px; font-size: 16px; letter-spacing: .12em; color: var(--ice); min-height: 1.6em; font-variant-numeric: tabular-nums; }
-#air b { font-weight: 500; color: var(--warm); }
-
-#done { bottom: calc(4.5% + env(safe-area-inset-bottom)); }
-#done .d1 { font-size: clamp(18px, 4.8vw, 24px); letter-spacing: .12em; line-height: 1.7; }
-#done .d2 { margin: 6px 0 8px; font-size: 15px; letter-spacing: .16em; color: var(--warm); font-variant-numeric: tabular-nums; }
 
 #card { top: calc(8.5% + env(safe-area-inset-top)); }
 #card .to { font-size: clamp(22px, 6vw, 30px); letter-spacing: .14em; color: var(--warm); font-weight: 500; }
@@ -73,9 +57,7 @@ button:focus-visible, .btn:focus-visible { outline: 1px solid var(--warm); outli
 
 /* 手机横屏：上下空间很小 */
 @media (max-height: 480px) {
-  #title .quote { top: 9%; font-size: 26px; } #title .cite { top: calc(9% + 44px); } #title .addr { bottom: 21%; font-size: 18px; } #title .hint { bottom: 3%; }
-  #chars span { font-size: 28px; } #chars.long span { font-size: 20px; } #air { margin-top: 6px; font-size: 14px; } #grow, #done { bottom: 2%; }
-  #done .d1 { font-size: 17px; } #done .d2 { margin: 0; } #done .hint { padding: 8px 22px; }
+  #title .addr { bottom: 21%; font-size: 18px; } #title .hint { bottom: 3%; }
   #card .msg { font-size: 16px; line-height: 1.7; margin-top: 8px; } #card.long .msg, #card.vlong .msg { font-size: 14px; line-height: 1.5; }
   #card { transform: translateY(-50%); } #card .to { font-size: 20px; } #card .from { margin-top: 6px; font-size: 15px; }
   #card.vlong .msg { font-size: 13px; line-height: 1.38; margin-top: 4px; }
@@ -125,3 +107,25 @@ body[data-pen] #tip { bottom: calc(96px + env(safe-area-inset-bottom)); }
 body.touch[data-pen][data-stage="walk"] #jump, body[data-pen] #act { display: none; }
 /* 窄屏：右上角还有一排图标，两个按钮竖着放 */
 @media (max-width: 560px) { #craft { flex-direction: column; } #craft button { padding: 8px 12px; } #penbar button { padding: 10px 16px; } }
+
+/* 手写的祝福 */
+#letter { bottom: calc(4.5% + env(safe-area-inset-bottom)); }
+#keep { min-height: 44px; padding: 8px 22px; font-size: 17px; animation: none; color: #1c1508; background: var(--warm); text-shadow: none; }
+#letter:not(.show) #keep { pointer-events: none; }
+body[data-stage="compose"] #tip { bottom: calc(100px + env(safe-area-inset-bottom)); width: max-content; margin: 0 auto; padding: 8px 18px; letter-spacing: .08em; text-indent: 0; color: #fff; background: rgba(8, 14, 30, .62); }
+#card .msg svg { display: block; margin: 0 auto; width: min(74vw, 17vh * var(--ar), 460px); overflow: visible; cursor: pointer; pointer-events: none; }
+#card.show .msg svg { pointer-events: auto; }
+#card.dim .msg svg { pointer-events: none; }
+#card .msg path { fill: none; stroke: #f4f8ff; stroke-width: .062; stroke-linecap: round; stroke-linejoin: round; opacity: 0; transition: opacity .7s; }
+#card .msg path.in { opacity: 1; }
+@media (min-aspect-ratio: 1/1) { #card .msg svg { margin: 0; width: min(36vw, 42vh * var(--ar), 480px); } }
+#paper { position: fixed; inset: 0; width: 100%; height: 100%; z-index: 1; pointer-events: none; }
+#paper[hidden] { display: none; }
+#paper polygon { fill: none; stroke: rgba(20, 34, 66, .55); stroke-width: 1.5; stroke-dasharray: 2 9; stroke-linecap: round; }
+body.touch[data-stage="walk"]:not([data-pen]) #tip { bottom: calc(196px + env(safe-area-inset-bottom)); }
+/* 进屋、看窗外 */
+#veil.quick { transition-duration: .4s; }
+body[data-room] #craft { opacity: 0 !important; pointer-events: none !important; }
+#frost { position: fixed; inset: 0; z-index: 1; pointer-events: none; opacity: 0; background: linear-gradient(#2c170c, #2c170c) 50% 0 / 14px 100% no-repeat, linear-gradient(#2c170c, #2c170c) 0 42% / 100% 14px no-repeat, radial-gradient(ellipse at 50% 46%, transparent 52%, rgba(196, 218, 248, .34) 100%); border: solid #2c170c; border-width: 4vmin 5vmin 7vmin; box-shadow: inset 0 0 60px rgba(196, 218, 248, .30); }
+body[data-peek] #frost { opacity: 1; }
+body[data-peek] #jump, body[data-peek] #act { display: none !important; }

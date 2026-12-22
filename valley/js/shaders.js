@@ -15,7 +15,7 @@ float fbm(vec2 p){ float s=0.,a=.5; for(int i=0;i<4;i++){ s+=a*vn(p); p=mat2(1.6
   /* 场景公用：相机、灯光、雾。所有物体共享同一套光。 */
   const SCENE = NOISE + `
 uniform vec3 uCam; uniform float uTime;
-uniform vec3 uMoon, uTreeCol, uAurCol, uFlash;
+uniform vec3 uMoon, uTreeCol, uAurCol, uFlash; uniform float uIn; // uIn：1 = 在屋里
 uniform vec4 uTreeL;            // 树上三段灯 + 树顶星的亮度
 uniform vec4 uCab[9];           // 小屋 0-6、篝火 7、灯笼 8：位置 + 亮度
 uniform vec4 uPulse;            // 光环：xz、半径、强度
@@ -46,6 +46,7 @@ vec3 fog(vec3 c,vec3 p){
 vec3 lightAt(vec3 p,vec3 n,float sh){
   vec3 c=mix(vec3(.006,.011,.026),vec3(.017,.033,.076),n.y*.5+.5)+uAurCol*.020*(n.y*.5+.5);
   c+=uFlash*(.6+.4*n.y);
+  if(uIn>.5) c=mix(vec3(.030,.018,.013),vec3(.058,.040,.030),n.y*.5+.5); else
   c+=vec3(.34,.44,.62)*max(dot(n,uMoon),0.)*sh;
   for(int i=0;i<3;i++){
     vec3 L=vec3(0.,2.2+2.6*float(i),-1.)-p; float r2=dot(L,L);
@@ -287,6 +288,41 @@ void main(){
   o=vec4(fog(c,P),1.);
 }`;
 
+  /* ---------- 小屋里面。材质编号见 room.js ---------- */
+  S.roomF = SCENE + `in vec3 P,N,Q; flat in int mt; out vec4 o; uniform vec3 uColA,uColB,uAcc,uWall; // uAcc 布料的主色，uWall 墙的深浅：七户人家各不相同
+const vec3 AL[25]=vec3[25](vec3(.31,.205,.130),vec3(.225,.145,.090),vec3(.30,.27,.26),vec3(.030,.022,.020),vec3(.50,.050,.045),vec3(.060,.23,.13),vec3(.80,.73,.62),vec3(1.),vec3(0.),vec3(.150,.075,.038),vec3(.80,.86,.95),vec3(.78,.37,.11),vec3(.55,.36,.12),vec3(.46,.21,.075),vec3(.10,.20,.40),vec3(.4),vec3(.30,.20,.12),vec3(1.),vec3(.86,.56,.42),vec3(.050,.17,.085),vec3(1.),vec3(.02),vec3(.5),vec3(.74,.30,.07),vec3(1.));
+void main(){
+  vec3 n=normalize(N),V=normalize(uCam-P),alb=mt==4?uAcc:mt==0?AL[0]*uWall:AL[mt],L; vec3 em=vec3(0.);
+  if(mt==17){ if(dot(n,V)<0.) discard; float f=pow(1.-dot(n,V),3.); vec3 r=reflect(-V,n); float hl=pow(max(dot(r,normalize(vec3(-.5,.8,.6))),0.),60.)+.6*pow(max(dot(r,normalize(vec3(-.8,.1,-.3))),0.),30.); o=vec4(vec3(.55,.70,.95)*f*.45+vec3(1.,.85,.6)*hl*1.4+vec3(.012,.018,.030),f*.35+.05); return; }
+  if(mt==7){ o=vec4(vec3(1.,.60,.24)*5.,1.); return; }
+  if(mt==20){ float h=h21(floor(Q.xz*9.)+floor(Q.y*9.)*3.); vec3 c=h<.34?uColA:h<.67?uColB:vec3(1.,.72,.32); c/=max(c.r,max(c.g,c.b)); o=vec4(c*c*(1.05+.5*sin(uTime*(1.+h*2.)+h*40.)),1.); return; }
+  if(mt==24){ o=vec4(vec3(1.,.66,.34)*(1.1+.5*smoothstep(1.6,1.25,Q.y)),1.); return; }
+  if(mt==8){ // 窗外：山、林子、亮着灯的树，雪在落
+    vec2 q=vec2((Q.x-1.30)/.62,(Q.y-1.42)/.52), v=q+(P-uCam).xy/length(P-uCam)*.35; float hill=-.10+.22*vn(vec2(v.x*2.2+3.,1.))+.05*vn(vec2(v.x*14.,4.));
+    vec3 c=mix(vec3(.050,.090,.20),vec3(.016,.030,.085),smoothstep(-.2,1.,v.y))+uAurCol*.10*smoothstep(.1,.9,v.y)*vn(vec2(v.x*3.+uTime*.06,v.y*.8));
+    c=mix(vec3(.10,.15,.27),c,smoothstep(hill-.02,hill+.02,v.y)); float t=(v.y+.42)/.85, w=.27*(1.-t); float tr=step(0.,t)*smoothstep(w+.03,w-.02,abs(v.x-.15));
+    c=mix(c,vec3(.03,.10,.07),tr); vec2 g=v*vec2(17.,15.); vec2 id=floor(g); float h=h21(id); c+=mix(uColA,uColB,step(.6,h))*tr*smoothstep(.30,.05,length(fract(g)-.5))*step(.35,h)*(1.2+.8*sin(uTime*(1.+h)+h*30.))*1.6; c+=uColA*.10*exp(-dot(v-vec2(.15,0.),v-vec2(.15,0.))*4.);
+    for(int i=0;i<3;i++){ float k=float(i); vec2 s=v*(4.+k*3.)+vec2(sin(uTime*.3+k)*.4,uTime*(.55+.2*k)); vec2 j=floor(s); vec2 r=h22(j+k*9.); c+=vec3(.6,.7,.9)*smoothstep(.10,.02,length(fract(s)-.2-.6*r))*.7; }
+    float fr=smoothstep(.62,1.25,length(q*vec2(.95,1.))+.35*vn(q*7.)); c=mix(c,vec3(.42,.52,.68),fr*.65); o=vec4(c*1.15,1.); return; }
+  if(mt==0){ float b=fract(abs(n.x)>.5?Q.y*3.4:Q.y*3.4), g=smoothstep(0.,.07,b)*smoothstep(1.,.93,b); float id=floor(Q.y*3.4); alb*=(.45+.55*g)*(.80+.36*vn(vec2((Q.x+Q.z)*2.2+id*7.,Q.y*42.))); n=normalize(n+vec3(0.,(smoothstep(.0,.5,b)-smoothstep(.5,1.,b)-.5)*-.0+(.5-b)*.35,0.)); }
+  else if(mt==1){ float r=Q.z*3.1, b=fract(r), id=floor(r); float s=fract(Q.x*.42+h11(id)*3.); float g=smoothstep(0.,.05,b)*smoothstep(1.,.95,b)*smoothstep(0.,.008,s); alb*=(.40+.60*g)*(.70+.35*h21(vec2(id,floor(Q.x*.42+h11(id)*3.)))+.28*vn(vec2(Q.x*3.,Q.z*60.))); }
+  else if(mt==2){ vec2 u=abs(n.x)>.5?Q.zy:abs(n.y)>.5?Q.xz:Q.xy; u=u*vec2(4.2,6.5); u.x+=.5*mod(floor(u.y),2.); vec2 f=fract(u); float g=smoothstep(0.,.10,f.x)*smoothstep(1.,.90,f.x)*smoothstep(0.,.14,f.y)*smoothstep(1.,.86,f.y); alb*=(.45+.55*g)*(.62+.6*h21(floor(u)))*(.85+.3*vn(u*6.)); }
+  else if(mt==3){ em=vec3(1.,.26,.05)*.55*exp(-dot((Q.xy-vec2(-1.25,.25))*vec2(2.4,1.8),(Q.xy-vec2(-1.25,.25))*vec2(2.4,1.8))*2.); }
+  else if(mt==4||mt==5||mt==14){ alb*=.80+.36*vn(vec2(Q.x+Q.z,Q.y)*95.); if(mt==4&&abs(Q.x)>1.&&Q.z<-2.1) alb*=.8+.2*sin(Q.x*70.); }
+  else if(mt==9){ alb*=.75+.5*vn(vec2(Q.x+Q.z,Q.y)*vec2(9.,30.)); }
+  else if(mt==15){ float h=h21(vec2(floor(Q.z*19.),floor(Q.y*2.2))); alb=h<.25?vec3(.38,.06,.05):h<.5?vec3(.07,.17,.13):h<.72?vec3(.09,.13,.27):h<.88?vec3(.45,.30,.12):vec3(.55,.49,.40); }
+  else if(mt==16){ alb*=.6+.6*step(.5,fract(Q.x*9.))+.2*vn(Q.xz*80.); }
+  else if(mt==22){ float r=length(Q.xz-vec2(-.35,.15))/1.2; float a=atan(Q.x+.35,Q.z-.15); alb=r>.90?vec3(.74,.66,.54):r>.80?uAcc*.85:r>.70?vec3(.70,.62,.50):r>.36?mix(uAcc*.85,vec3(.72,.62,.48),smoothstep(.06,.03,abs(abs(fract(a*1.9099)-.5)*.34-abs(r-.53)*.9))):r>.30?vec3(.74,.66,.54):vec3(.06,.20,.13); alb*=.72+.40*vn(Q.xz*vec2(120.)); }
+  else if(mt==11){ alb*=mix(.55,1.1,smoothstep(.30,.62,.5+.5*sin(Q.x*46.+3.*vn(Q.zy*9.)))); alb*=.82+.3*vn(Q.xz*130.+Q.y*60.); }
+  else if(mt==10){ alb*=.92+.1*vn(P.xz*8.); }
+  L=lightAt(P,n,0.); float rim=pow(1.-max(dot(n,V),0.),3.);
+  // 墙角、地板边缘暗一点
+  vec3 R=P-vec3(0.,300.,400.); float ao=1.; if(mt==0||mt==1) ao=mix(.45,1.,smoothstep(0.,.55,min(min(3.-abs(R.x),R.z+2.3),mt==1?9.:R.y+.05)));
+  if(mt==10){ L=lightAt(P,n,0.)*.35+vec3(.020,.036,.078)*(n.y*.5+.5)+uAurCol*.05*(n.y*.5+.5)+vec3(.34,.44,.62)*max(dot(n,normalize(vec3(.35,.75,.5))),0.)*.42; }
+  vec3 c=alb*L*ao+em+alb*L*rim*.35; if(mt==12) c+=vec3(1.,.7,.35)*pow(max(dot(reflect(-V,n),normalize(vec3(-.5,.6,.5))),0.),24.)*.6;
+  o=vec4(c,1.);
+}`;
+
   /* ---------- 雪上的痕迹：贴着地面的小片，按凹陷的形状重新受光 ---------- */
   S.markV = `layout(location=0) in vec2 c; layout(location=1) in vec4 a; layout(location=2) in vec4 b; layout(location=3) in vec3 n; uniform mat4 uVP; uniform vec3 uCam;
 out vec3 P,F,S; out vec2 q; flat out vec3 N; flat out vec2 K; void main(){
@@ -307,6 +343,7 @@ float shape(vec2 p){ // <1 为踩下去的部分
 float H(vec2 p){ float d=K.x>4.5?abs(p.x)*1.5+(vn(P.xz*9.)-.5)*.22:shape(p); return -smoothstep(1.12,.80,d)+.20*smoothstep(1.02,1.14,d)*smoothstep(1.42,1.14,d); }
 void main(){
   vec3 sm=texture(uShadow,P.xz/uShadowR*.5+.5).rgb;
+  if(uIn>.5) sm=vec3(1.);
   if(K.x>3.5&&K.x<4.5){ float r=length(q); o=vec4(0.,0.,0.,K.y*smoothstep(1.,.1,r)); return; }
   if(K.x>.5&&K.x<1.5){ float e=smoothstep(1.,.2,abs(q.x)); vec3 L=lightAt(P,N,1.); float a=e*.55*K.y; o=vec4(fog(vec3(.75,.88,1.)*L,P)*a,a); return; }
   float e=.05,h=H(q); vec2 g=vec2(H(q+vec2(e,0.))-h,H(q+vec2(0.,e))-h)/e; float dep=K.x>4.5?.13:K.x>2.5?-.10:K.x>1.5?.11:.17;
@@ -327,7 +364,7 @@ void main(){ q=c; K=b.xy; L0=lightAt(a.xyz,vec3(0.,1.,0.),1.); L1=lightAt(a.xyz,
   else o=vec4(vec3(1.,.42,.10)*7.*K.y*smoothstep(1.,.2,r),0.); }`;
 
   /* 篝火 */
-  S.flameV = `layout(location=0) in vec2 a; uniform mat4 uVP; uniform vec3 uFire,uR; out vec2 q; void main(){ q=a; vec3 r=normalize(vec3(uR.x,0.,uR.z)); gl_Position=uVP*vec4(uFire+r*a.x*.55+vec3(0.,.12+(a.y*.5+.5)*1.25,0.),1.); }`;
+  S.flameV = `layout(location=0) in vec2 a; uniform mat4 uVP; uniform vec3 uFire,uR; uniform vec2 uFlS; out vec2 q; void main(){ q=a; vec3 r=normalize(vec3(uR.x,0.,uR.z)); gl_Position=uVP*vec4(uFire+r*a.x*.55*uFlS.x+vec3(0.,.12+(a.y*.5+.5)*1.25*uFlS.y,0.),1.); }`;
   S.flameF = NOISE + `in vec2 q; out vec4 o; uniform float uTime; void main(){ float y=q.y*.5+.5; vec2 p=vec2(q.x*1.5,y*2.2-uTime*1.7);
   float n=fbm(p*1.7)+.5*fbm(p*4.1+7.); float x=q.x+(n-.72)*.75*y; float w=mix(.62,.05,pow(y,.75)); float f=smoothstep(w,w*.15,abs(x))*smoothstep(1.,.35,y+(n-.7)*.7)*smoothstep(0.,.08,y);
   vec3 c=mix(vec3(1.,.16,.02),vec3(1.,.62,.18),smoothstep(.15,.8,f))+vec3(1.,.85,.5)*smoothstep(.7,1.,f)*.8; o=vec4(c*f*3.6+vec3(1.,.35,.08)*.16*exp(-dot(q*vec2(1.6,1.1)+vec2(0.,.5),q*vec2(1.6,1.1)+vec2(0.,.5))*2.2)*smoothstep(1.,.6,length(q)),0.); }`;

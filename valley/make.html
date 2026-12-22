@@ -30,11 +30,18 @@ fieldset input { position: absolute; opacity: 0; width: 1px; height: 1px; }
 fieldset span { display: block; text-align: center; padding: 12px 8px; font-size: 17px; border: 1px solid rgba(220, 235, 255, .28); color: #c9d9f2; }
 fieldset input:checked + span { border-color: #ffdca6; color: #ffdca6; background: rgba(255, 220, 166, .08); }
 fieldset input:focus-visible + span { outline: 2px solid #ffdca6; outline-offset: 3px; }
+#how { margin: 26px 0 14px; }
+[hidden] { display: none !important; }
+#hand { display: flex; align-items: center; gap: 18px; min-height: 122px; padding: 14px; background: rgba(150, 185, 240, .08); }
+#sheet { flex: 1; text-align: center; }
+#sheet:empty { display: none; }
+#sheet svg { width: 100%; max-height: 190px; }
+#sheet path { fill: none; stroke: #f4f8ff; stroke-width: .062; stroke-linecap: round; stroke-linejoin: round; }
+#write { flex: none; margin: 0 auto; border-color: #ffdca6; color: #ffdca6; }
+#field { position: fixed; inset: 0; z-index: 9; background: #050914; }
+#field iframe { width: 100%; height: 100%; border: 0; display: block; }
 aside { text-align: center; }
 canvas { width: min(100%, 440px); aspect-ratio: 1; display: block; margin: 0 auto; }
-#layers { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px 22px; margin-top: 8px; font-size: 16px; color: #c9d9f2; min-height: 1.6em; }
-#layers b { font-weight: 500; color: #fff; font-size: 20px; margin-right: 6px; }
-#serial { margin-top: 12px; font-size: 15px; letter-spacing: .12em; color: #ffdca6; }
 @media (max-width: 760px) { main { grid-template-columns: 1fr; padding-top: 30px; } aside { order: 1; } canvas { width: 72%; } section { order: 2; } h1 { order: 0; } }
 </style>
 </head>
@@ -49,8 +56,13 @@ canvas { width: min(100%, 440px); aspect-ratio: 1; display: block; margin: 0 aut
     </fieldset>
     <label for="n">朋友的名字</label>
     <input id="n" maxlength="16" placeholder="小满" autocomplete="off">
-    <label for="m">想说的话</label>
-    <textarea id="m" maxlength="200" placeholder="愿你新的一年，&#10;被温柔的事情接住，&#10;就像今晚，这棵树接住了你的雪。"></textarea>
+    <fieldset id="how">
+      <legend>想说的话</legend>
+      <label><input type="radio" name="how" value="type" checked><span>打字</span></label>
+      <label><input type="radio" name="how" value="hand"><span>手写在雪地上</span></label>
+    </fieldset>
+    <div id="hand" hidden><div id="sheet"></div><button id="write" type="button">去雪地上写</button></div>
+    <textarea aria-label="想说的话" id="m" maxlength="200" placeholder="愿你新的一年，&#10;被温柔的事情接住，&#10;就像今晚，这棵树接住了你的雪。"></textarea>
     <label for="f">署名</label>
     <input id="f" maxlength="16" placeholder="可以不填" autocomplete="off">
     <div class="row"><button id="copy">复制链接</button><a id="open" class="btn" target="_blank" rel="noopener">先看一眼</a></div>
@@ -58,11 +70,11 @@ canvas { width: min(100%, 440px); aspect-ratio: 1; display: block; margin: 0 aut
   </section>
   <aside>
     <canvas id="pv" width="440" height="440" aria-label="这个名字长出的雪花"></canvas>
-    <div id="layers"></div>
-    <div id="serial"></div>
   </aside>
 </main>
+<div id="field" role="dialog" aria-label="在雪地上写祝福" hidden></div>
 <script src="js/crystal.js"></script>
+<script src="js/ink.js"></script>
 <script src="../js/snowflake.js"></script>
 <script>
 (() => {
@@ -72,19 +84,35 @@ canvas { width: min(100%, 440px); aspect-ratio: 1; display: block; margin: 0 aut
   let pixel = false, pixelIce = null;
   const MSG = { '3d': '愿你新的一年，\n被温柔的事情接住，\n就像今晚，这棵树接住了你的雪。', pixel: '愿你新的一年，\n被温柔的事情接住，\n就像今晚，你推开窗接住了这片雪。' };
 
+  /* 手写的祝福：在一个全屏的雪地里写，写完把笔迹传回来 */
+  let ink = '', hand = false, frameEl = null;
+  function openField() {
+    const url = new URL('index.html', location.href); url.search = '?write=1'; url.hash = Crystal.encode({ n: $('n').value.trim() }) + (ink ? '.' + ink : '');
+    frameEl = document.createElement('iframe'); frameEl.src = url.href; frameEl.title = '在雪地上写祝福'; $('field').replaceChildren(frameEl); $('field').hidden = false; document.body.style.overflow = 'hidden'; frameEl.focus();
+  }
+  function closeField() { $('field').hidden = true; $('field').replaceChildren(); frameEl = null; document.body.style.overflow = ''; $('write').focus(); }
+  addEventListener('message', (e) => {
+    if (!frameEl || e.source !== frameEl.contentWindow || !e.data || typeof e.data !== 'object' || !('ink' in e.data)) return;
+    const s = e.data.ink; if (e.data.fail) { document.querySelector('[name=how][value=type]').click(); $('write').textContent = '这台设备写不了，请打字'; }
+    if (typeof s === 'string') { const k = Ink.unpack(s); ink = k.length ? s : ''; $('sheet').replaceChildren(...(k.length ? [Ink.svg(k)] : [])); $('write').textContent = k.length ? '改一改' : '去雪地上写'; }
+    closeField(); link();
+  });
+  $('write').addEventListener('click', openField);
+  document.querySelectorAll('[name=how]').forEach((r) => r.addEventListener('change', () => { hand = r.value === 'hand'; mode(); link(); }));
+  function mode() { const h = hand && !pixel; $('how').hidden = pixel; $('hand').hidden = !h; $('m').hidden = h; }
+
   function link() {
+    const h = hand && !pixel && ink;
     const d = { n: $('n').value.trim() };
-    if ($('m').value.trim()) d.m = $('m').value.replace(/\s+$/, '');
+    if (!h && $('m').value.trim()) d.m = $('m').value.replace(/\s+$/, '');
     if ($('f').value.trim()) d.f = $('f').value.trim();
-    const url = new URL(pixel ? '../index.html' : 'index.html', location.href); url.search = ''; url.hash = Crystal.encode(d);
+    const url = new URL(pixel ? '../index.html' : 'index.html', location.href); url.search = ''; url.hash = Crystal.encode(d) + (h ? '.' + ink : '');
     $('link').value = $('open').href = url.href;
     if (d.n !== last) { last = d.n; clearTimeout(timer); timer = setTimeout(() => regrow(d.n), 260); }
   }
   function regrow(name) {
     if (cancel) cancel();
     const nm = name || '小满', seed = Crystal.seedOf(nm), L = Crystal.weather(nm, seed);
-    $('layers').replaceChildren(...L.map((l) => { const s = document.createElement('span'), b = document.createElement('b'); b.textContent = l.ch; s.append(b, l.zh); return s; }));
-    $('serial').textContent = `No.${Crystal.serialOf(seed)}`;
     pixelIce = Snow.makeCrystal(seed); t0 = performance.now();
     cancel = Crystal.spawn([{ layers: L, size: N }], (i, d) => {
       // 暗场照明：平的地方近乎透明，棱和坡把两侧的有色光折过来
@@ -117,7 +145,7 @@ canvas { width: min(100%, 440px); aspect-ratio: 1; display: block; margin: 0 aut
     x.putImageData(img, 0, 0);
   }
   document.querySelectorAll('[name=style]').forEach((r) => r.addEventListener('change', () => {
-    pixel = r.value === 'pixel'; $('m').placeholder = MSG[r.value]; $('layers').style.visibility = pixel ? 'hidden' : '';
+    pixel = r.value === 'pixel'; $('m').placeholder = MSG[r.value]; mode();
     x.clearRect(0, 0, N, N); t0 = performance.now(); link();
   }));
   for (const id of ['n', 'm', 'f']) $(id).addEventListener('input', link);
