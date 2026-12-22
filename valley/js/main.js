@@ -12,7 +12,7 @@
   /* ---------- 没有 WebGL2 的老设备：带着同一条祝福去像素版 ---------- */
   const canvas = $('gl');
   const G = GLX.create(canvas);
-  const toPixel = () => location.replace('pixel/index.html' + location.search + location.hash);
+  const toPixel = () => location.replace('../index.html' + location.search + location.hash);
   if (!G) { toPixel(); return; }
   const { gl } = G;
 

@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#050914">
+<title>寄一片雪 ❄ 制作圣诞贺卡</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>❄</text></svg>">
+<style>
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body { min-height: 100vh; background: radial-gradient(120% 90% at 70% 0, #13203f, #070c1a 62%) fixed #070c1a; color: #eef4ff; font-family: "Songti SC", "Noto Serif SC", "Source Han Serif SC", "STZhongsong", "SimSun", serif; }
+main { max-width: 1040px; margin: 0 auto; padding: 48px 24px 60px; display: grid; grid-template-columns: 1fr 1fr; gap: 28px 64px; align-items: center; }
+h1 { font-size: clamp(28px, 5vw, 38px); font-weight: 500; letter-spacing: .12em; grid-column: 1 / -1; }
+label { display: block; font-size: 16px; letter-spacing: .06em; margin: 22px 0 8px; color: #c9d9f2; }
+label:first-child { margin-top: 0; }
+input, textarea { width: 100%; font: inherit; font-size: 18px; color: #fff; background: rgba(150, 185, 240, .08); border: 0; border-bottom: 1px solid rgba(200, 220, 255, .35); padding: 11px 12px; outline: none; border-radius: 0; }
+textarea { height: 122px; resize: vertical; line-height: 1.7; }
+input:focus, textarea:focus { border-color: #ffdca6; background: rgba(150, 185, 240, .13); }
+::placeholder { color: rgba(201, 217, 242, .45); }
+.row { display: flex; gap: 12px; margin-top: 26px; }
+button, .btn { font: inherit; font-size: 17px; letter-spacing: .1em; padding: 12px 26px; cursor: pointer; text-decoration: none; border: 1px solid rgba(220, 235, 255, .4); color: #eef4ff; background: none; }
+#copy { background: #ffdca6; border-color: #ffdca6; color: #1c1508; }
+button:hover, .btn:hover { filter: brightness(1.12); }
+button:focus-visible, .btn:focus-visible { outline: 2px solid #ffdca6; outline-offset: 3px; }
+#link { margin-top: 16px; font: 14px ui-monospace, Consolas, monospace; color: #a9bddc; border: 0; background: none; padding: 4px 0; text-overflow: ellipsis; }
+fieldset { border: 0; display: flex; gap: 12px; margin-bottom: 26px; }
+legend { font-size: 16px; letter-spacing: .06em; margin-bottom: 8px; color: #c9d9f2; }
+fieldset label { flex: 1; margin: 0; cursor: pointer; }
+fieldset input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+fieldset span { display: block; text-align: center; padding: 12px 8px; font-size: 17px; border: 1px solid rgba(220, 235, 255, .28); color: #c9d9f2; }
+fieldset input:checked + span { border-color: #ffdca6; color: #ffdca6; background: rgba(255, 220, 166, .08); }
+fieldset input:focus-visible + span { outline: 2px solid #ffdca6; outline-offset: 3px; }
+aside { text-align: center; }
+canvas { width: min(100%, 440px); aspect-ratio: 1; display: block; margin: 0 auto; }
+#layers { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px 22px; margin-top: 8px; font-size: 16px; color: #c9d9f2; min-height: 1.6em; }
+#layers b { font-weight: 500; color: #fff; font-size: 20px; margin-right: 6px; }
+#serial { margin-top: 12px; font-size: 15px; letter-spacing: .12em; color: #ffdca6; }
+@media (max-width: 760px) { main { grid-template-columns: 1fr; padding-top: 30px; } aside { order: 1; } canvas { width: 72%; } section { order: 2; } h1 { order: 0; } }
+</style>
+</head>
+<body>
+<main>
+  <h1>寄一片雪给朋友</h1>
+  <section>
+    <fieldset>
+      <legend>风格</legend>
+      <label><input type="radio" name="style" value="3d" checked><span>雪谷</span></label>
+      <label><input type="radio" name="style" value="pixel"><span>像素</span></label>
+    </fieldset>
+    <label for="n">朋友的名字</label>
+    <input id="n" maxlength="16" placeholder="小满" autocomplete="off">
+    <label for="m">想说的话</label>
+    <textarea id="m" maxlength="200" placeholder="愿你新的一年，&#10;被温柔的事情接住，&#10;就像今晚，这棵树接住了你的雪。"></textarea>
+    <label for="f">署名</label>
+    <input id="f" maxlength="16" placeholder="可以不填" autocomplete="off">
+    <div class="row"><button id="copy">复制链接</button><a id="open" class="btn" target="_blank" rel="noopener">先看一眼</a></div>
+    <input id="link" readonly aria-label="专属链接" tabindex="-1">
+  </section>
+  <aside>
+    <canvas id="pv" width="440" height="440" aria-label="这个名字长出的雪花"></canvas>
+    <div id="layers"></div>
+    <div id="serial"></div>
+  </aside>
+</main>
+<script src="js/crystal.js"></script>
+<script src="../js/snowflake.js"></script>
+<script>
+(() => {
+  const $ = (id) => document.getElementById(id), N = 440, x = $('pv').getContext('2d'), img = x.createImageData(N, N);
+  let shade = null, u = null, t0 = 0, last = null, cancel = null, timer = 0;
+  const px = document.createElement('canvas'), pc = px.getContext('2d'); px.width = px.height = 88;
+  let pixel = false, pixelIce = null;
+  const MSG = { '3d': '愿你新的一年，\n被温柔的事情接住，\n就像今晚，这棵树接住了你的雪。', pixel: '愿你新的一年，\n被温柔的事情接住，\n就像今晚，你推开窗接住了这片雪。' };
+
+  function link() {
+    const d = { n: $('n').value.trim() };
+    if ($('m').value.trim()) d.m = $('m').value.replace(/\s+$/, '');
+    if ($('f').value.trim()) d.f = $('f').value.trim();
+    const url = new URL(pixel ? '../index.html' : 'index.html', location.href); url.search = ''; url.hash = Crystal.encode(d);
+    $('link').value = $('open').href = url.href;
+    if (d.n !== last) { last = d.n; clearTimeout(timer); timer = setTimeout(() => regrow(d.n), 260); }
+  }
+  function regrow(name) {
+    if (cancel) cancel();
+    const nm = name || '小满', seed = Crystal.seedOf(nm), L = Crystal.weather(nm, seed);
+    $('layers').replaceChildren(...L.map((l) => { const s = document.createElement('span'), b = document.createElement('b'); b.textContent = l.ch; s.append(b, l.zh); return s; }));
+    $('serial').textContent = `No.${Crystal.serialOf(seed)}`;
+    pixelIce = Snow.makeCrystal(seed); t0 = performance.now();
+    cancel = Crystal.spawn([{ layers: L, size: N }], (i, d) => {
+      // 暗场照明：平的地方近乎透明，棱和坡把两侧的有色光折过来
+      shade = new Float32Array(N * N * 4); u = new Float32Array(N * N);
+      const h = (a, b) => { const o = (b * N + a) * 4; return Math.min(d[o + 1], 2.6) * d[o + 2]; };
+      for (let b = 1; b < N - 1; b++) for (let a = 1; a < N - 1; a++) {
+        const k = b * N + a, o = k * 4, m = Math.max(0, Math.min(1, (d[o + 2] - .35) * 4)), gx = h(a + 1, b) - h(a - 1, b), gy = h(a, b + 1) - h(a, b - 1);
+        const A = Math.max(0, -gx * .5 - gy * .85), B = Math.max(0, gx * .9 + gy * .3), C = Math.max(0, gy * .9 - gx * .4), e = .15 + .09 * h(a, b);
+        shade[o] = (e * .55 + A * 1.0 + B * .95 + C * .30) * 255; shade[o + 1] = (e * .85 + A * 1.1 + B * .72 + C * .55) * 255; shade[o + 2] = (e * 1.35 + A * 1.2 + B * .50 + C * 1.15) * 255; shade[o + 3] = m; u[k] = d[o];
+      }
+      t0 = performance.now();
+    });
+  }
+  function frame(now) {
+    requestAnimationFrame(frame);
+    if (pixel) {
+      if (!pixelIce) return;
+      const k = Math.min(1, (now - t0) / 1400);
+      pc.clearRect(0, 0, 88, 88);
+      Snow.drawPixelCrystal(pc, pixelIce, 44, 44, 33, k * k * (3 - 2 * k), { rot: now / 7000, halo: true, time: now / 1000, spark: k < 1 });
+      x.imageSmoothingEnabled = false; x.clearRect(0, 0, N, N); x.drawImage(px, 0, 0, N, N);
+      return;
+    }
+    if (!shade || now - t0 > 3200) return;
+    const g = Math.min(1, (now - t0) / 2600), p = g * (2 - g) * 1.03, D = img.data;
+    for (let k = 0; k < N * N; k++) {
+      const o = k * 4, on = u[k] <= p ? shade[o + 3] : 0, f = g < 1 ? Math.max(0, 1 - (p - u[k]) * 22) * 150 : 0;
+      D[o] = shade[o] + f * .7; D[o + 1] = shade[o + 1] + f * .9; D[o + 2] = shade[o + 2] + f; D[o + 3] = on * 255;
+    }
+    x.putImageData(img, 0, 0);
+  }
+  document.querySelectorAll('[name=style]').forEach((r) => r.addEventListener('change', () => {
+    pixel = r.value === 'pixel'; $('m').placeholder = MSG[r.value]; $('layers').style.visibility = pixel ? 'hidden' : '';
+    x.clearRect(0, 0, N, N); t0 = performance.now(); link();
+  }));
+  for (const id of ['n', 'm', 'f']) $(id).addEventListener('input', link);
+  $('copy').addEventListener('click', async () => {
+    try { await navigator.clipboard.writeText($('link').value); } catch (e) { $('link').select(); document.execCommand('copy'); }
+    $('copy').textContent = '已复制'; setTimeout(() => { $('copy').textContent = '复制链接'; }, 1600);
+  });
+  link(); requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>
