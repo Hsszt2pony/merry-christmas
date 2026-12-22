@@ -64,17 +64,22 @@
 
   const coarse = matchMedia('(pointer: coarse)').matches, tier = coarse ? 0 : 1;
   const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
-  let W, walker;
+  let W, walker, pads;
   try {
-    W = buildWorld(G, tier);
+    W = buildWorld(G, tier); pads = makePads(G); P.stamp = pads.program;
     walker = makeWalker(G, W, {
-      from, msg, seed, sound: (n) => { if (stage === 'walk') Sound.fx(n); },
+      from, msg, seed, tier, name, tip: (t, ms) => { if (stage === 'walk') tip(t, ms); }, pulse: (x, z) => addPulse(x, z, pal.a, .9), changed: () => keepsake(), sound: (n) => { if (stage === 'walk') Sound.fx(n); },
       say: (text, at, sec) => speak(text, at, sec), talking: () => !!speech,
       celebrate: () => { for (let i = 0; i < 3; i++) later(() => firework([-9 + i * 9 + Math.random() * 3, 17 + Math.random() * 5, -16 - Math.random() * 8], i !== 1), 300 + i * 420); },
       treeHit: () => { addPulse(0, -1, pal.a, .8); Sound.chime(5); },
     }); for (const k in P) P[k].check();
   } catch (e) { console.error(e); window.__err = String(e); toPixel(); return; }
   const fireVAO = gl.createVertexArray();
+
+  /* ---------- 写过的字、堆过的雪人留在这台设备上，下次打开这封信还在 ---------- */
+  const KEEP = name && `valley:${serial}`; let keepT = 0;
+  function keepsake() { if (!KEEP) return; clearTimeout(keepT); keepT = setTimeout(() => { try { localStorage.setItem(KEEP, JSON.stringify({ v: 1, men: walker.save(), pads: pads.save() })); } catch (e) { /* 隐私模式或存满了：这次看得到就好 */ } }, 600); }
+  if (KEEP) try { const k = JSON.parse(localStorage.getItem(KEEP)); if (k && k.v === 1) { pads.load(k.pads); walker.load(k.men); } } catch (e) { console.warn('雪地存档读不出来', e); }
 
   /* ---------- 在后台把雪长出来 ---------- */
   let iceTex = null, atlas = null;
@@ -105,7 +110,7 @@
   let spinQ = M.qaxis(M.norm([1, 0.25, 0]), -0.42), spinV = [0, 0, 0.10];
   let yaw = 0, pitch = 0, yawV = 0, pitchV = 0, zoom = 1, zoomTo = 1, closeup = 0, closeTo = 0;
   let wind = [0, 0], windOff = [0, 0, 0], curLayer = -1;
-  let walkTo = 0, walkK = 0, look = { y: Math.PI, p: .24, d: 1, idle: 9 }, wcam = 5; // 走进雪谷：0 湖边的镜头 → 1 跟在身后的镜头
+  let walkTo = 0, walkK = 0, look = { y: Math.PI, p: .24, d: 1, idle: 9 }, wcam = 5, pen = null, penK = 0, penC = [0, 0, 0]; // 走进雪谷：0 湖边的镜头 → 1 跟在身后的镜头
   const form = [0, 0, 1], flash = [0, 0, 0];
   const pulse = { x: 0, z: 0, r: 0, a: 0, col: [1, 1, 1] };
   const fw = Array.from({ length: 8 }, () => ({ p: [0, 0, 0], t: 99, c: [1, 1, 1], k: 0, boomed: true })); let fwI = 0;
@@ -206,6 +211,9 @@
         const want = walker.clearDist(head, back, (land ? 4.7 : 5.6) * look.d); wcam += (want - wcam) * (want < wcam ? 1 : 1 - Math.exp(-dt * 3));
         const wp = M.add(head, back, wcam); wp[1] = Math.max(wp[1], Math.max(W.groundAt(wp[0], wp[2]), 0) + .28);
         const arc = Math.sin(wk * Math.PI) * 1.6; p = M.mix(p, wp, wk); p[1] += arc; tgt = M.mix(tgt, M.add(head, [0, .22, 0]), wk);
+        if (penK > 0) { // 写字：镜头升到纸面上方
+          const k = smoother(penK), d = land ? 4.7 : 6.5, a = 1.0; p = M.mix(p, M.add(penC, [-Math.sin(look.y) * Math.cos(a) * d, Math.sin(a) * d, -Math.cos(look.y) * Math.cos(a) * d]), k); tgt = M.mix(tgt, penC, k);
+        }
       }
     }
     const f = M.norm(M.sub(tgt, p)), r = M.norm(M.cross(f, [0, 1, 0])), u = M.cross(r, f);
@@ -249,7 +257,7 @@
       uCam: cp, uTime: time, uMoon: MOON, uTreeCol: mixc.map((x) => x * .62 * k), uAurCol: au, uFlash: flash,
       uTreeL: [on(.65, .95), on(.35, .7), on(.05, .4), star * (.9 + .1 * Math.sin(time * 2))],
       uCab: [...W.cabins.flatMap((c, i) => [c[0], c[1], c[2], walker.light(i)]), W.fire[0], W.fire[1] + .6, W.fire[2], .95 + .10 * Math.sin(time * 11) * Math.sin(time * 7.3), ...walker.me.lantern, .40 + .02 * Math.sin(time * 8)],
-      uShake: walker.shake, uFire: W.fire, uSee: [walker.me.p[0], walker.me.p[1] + .85, walker.me.p[2], refl ? 0 : smooth(walkK * 2 - 1)], uPulse: [pulse.x, pulse.z, pulse.r, pulse.a], uPulseCol: pulse.col, uAur: auroraT.tex,
+      uShake: walker.shake, uFire: W.fire, uSee: [...M.mix([walker.me.p[0], walker.me.p[1] + .85, walker.me.p[2]], penC, penK), refl ? 0 : smooth(walkK * 2 - 1)], uPadT: pads.tex, uPad: pads.uni, uPulse: [pulse.x, pulse.z, pulse.r, pulse.a], uPulseCol: pulse.col, uAur: auroraT.tex,
       uVP: refl ? M.mul(cam.vp, new Float32Array([1, 0, 0, 0, 0, -1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1])) : cam.vp,
       uR: cam.r, uU: cam.u, uF: cam.f, sR: fl(cam.r), sU: fl(cam.u), sF: fl(cam.f), uClip: refl ? 1 : 0, uLens: [cam.tw, cam.th, cam.sx, cam.sy],
       uColA: pal.a, uColB: pal.b, uWave: wave, uDim: dim, uVil: lerp(1.6, 34, clamp((cam.p[1] - 8) / 60, 0, 1)), uPx: 2 * cam.th / canvas.height, uShadow: W.shadow, uShadowR: W.shadowR,
@@ -266,7 +274,7 @@
     P.ground.use(U); W.ground.draw();
     if (!refl) { P.lake.use(U, { uRefl: R.refl.tex, uRes: [t.w, t.h] }); W.lake.draw(); }
     P.house.use(U, { uGift: [pal.orn.slice(0, 3), pal.orn.slice(3, 6), pal.orn.slice(6)].flat() }); W.houses.draw(); W.core.draw();
-    if (nearTree) walker.drawBodies(P.char, U);
+    if (nearTree) { walker.drawBodies(P.char, U); walker.drawSnowmen(P.char, U); }
     P.needle.use(U); W.needles.draw(refl ? undefined : undefined);
     P.pine.use(U); W.pines.draw(refl ? Math.round(W.pineCount * .4) : W.pineCount);
     if (nearTree) { P.orn.use(U, { uOrn: pal.orn }); W.orns.draw(); }
@@ -293,6 +301,7 @@
   const pass = (t, p, u) => { if (t) t.bind(); else { gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, canvas.width, canvas.height); } p.use(u); G.tri.draw(); };
 
   function render(poster) {
+    pads.flush();
     gl.disable(gl.DEPTH_TEST); gl.disable(gl.BLEND);
     const fresh = !render.warm || poster; render.warm = true; // 极光是噪声采样，和前几帧混在一起就干净了
     if (!fresh) { gl.enable(gl.BLEND); gl.blendColor(0, 0, 0, .10); gl.blendFunc(gl.CONSTANT_ALPHA, gl.ONE_MINUS_CONSTANT_ALPHA); }
@@ -374,6 +383,7 @@
     flash[0] *= Math.exp(-dt * 3.4); flash[1] *= Math.exp(-dt * 3.4); flash[2] *= Math.exp(-dt * 3.4);
     for (const f of fw) { f.t += dt * (1 - freeze * .985); if (!f.boomed && f.t > .95) { f.boomed = true; for (let i = 0; i < 3; i++) flash[i] += f.c[i] * .16 + .02; Sound.boom(clamp(f.p[0] / 25, -.8, .8), .12); } }
     walkK = clamp(walkK + Math.sign(walkTo - walkK) * dt / 2.6, 0, 1); if (Math.abs(walkTo - walkK) < .01) walkK = walkTo;
+    penK = clamp(penK + Math.sign((pen ? 1 : 0) - penK) * dt / 1.1, 0, 1); if (Math.abs((pen ? 1 : 0) - penK) < .01) penK = pen ? 1 : 0;
     valley(dt);
     // 焦点
     const macro = ['title', 'grow', 'done'].includes(stage) ? 1 : stage === 'fall' ? 1 - smooth(T / fallDur / .42) : 0;
@@ -403,14 +413,14 @@
     if (dragging) { const k = 2.6 / Math.min(vw, vh); yaw = clamp(yaw - dx * k * .55, -1.02, 1.02); pitch = clamp(pitch + dy * k * .5, -.1, 1); yawV = -dx * k * 5; pitchV = dy * k * 4; wind[0] = clamp(wind[0] + dx * .035, -7, 7); wind[1] = clamp(wind[1] - dy * .02, -3, 3); }
   });
   const up = (e) => {
-    if (stick || gaze) { walkUp(e); ptrs.delete(e.pointerId); return; }
+    if (stick || gaze || (pen && pen.id !== null)) { walkUp(e); ptrs.delete(e.pointerId); return; }
     ptrs.delete(e.pointerId); clearTimeout(holdTimer); if (ptrs.size < 2) pinch = 0;
     const d = down; down = null; drag = dragging = false; if (freezeTo) { freezeTo = 0; $('card').classList.remove('dim'); return; }
     if (d && e.type === 'pointerup' && d.moved < 12 && performance.now() - d.t < 500) tap(e.clientX, e.clientY);
   };
   canvas.addEventListener('pointerup', up); canvas.addEventListener('pointercancel', up);
   canvas.addEventListener('contextmenu', (e) => e.preventDefault());
-  canvas.addEventListener('wheel', (e) => { e.preventDefault(); if (stage === 'walk') { look.d = clamp(look.d * Math.exp(e.deltaY * .0009), .55, 2.2); return; } if (stage === 'free' && !closeTo) zoomTo = clamp(zoomTo * Math.exp(e.deltaY * .0009), .42, 1.1); }, { passive: false });
+  canvas.addEventListener('wheel', (e) => { e.preventDefault(); if (stage === 'walk') { if (!pen) look.d = clamp(look.d * Math.exp(e.deltaY * .0009), .55, 2.2); return; } if (stage === 'free' && !closeTo) zoomTo = clamp(zoomTo * Math.exp(e.deltaY * .0009), .42, 1.1); }, { passive: false });
   function tap(x, y) {
     if (stage === 'title') { begin(); return; }
     if (stage === 'grow') { T = Math.min(growDur, T + growDur * .12); return; }
@@ -431,23 +441,73 @@
   function enterValley() {
     if (stage !== 'free' || closeTo || walkK > 0) return;
     Sound.start(); stage = 'walk'; document.body.dataset.stage = 'walk'; walkTo = 1; freezeTo = 0; zoomTo = 1; look = { y: Math.PI + .12, p: .20, d: 1, idle: 9 }; wcam = 5;
-    show('card', false); show('enter', false); show('tip', false); $('btnBack').classList.add('show'); $('btnSave').classList.remove('show'); document.body.classList.toggle('touch', coarse);
+    show('card', false); show('enter', false); show('tip', false); $('btnBack').classList.add('show'); saveLabel('拍下来'); document.body.classList.toggle('touch', coarse);
     later(() => stage === 'walk' && tip(coarse ? '左手走路，右手看四周，点一下扔雪球' : 'W A S D 走路，拖动看四周，点一下扔雪球，空格跳', 7500), 2200);
   }
+  function saveLabel(t) { const b = $('btnSave'); b.title = t; b.setAttribute('aria-label', t); }
   function leaveValley(quiet) {
     if (stage !== 'walk') return;
+    endPen(); saveLabel('保存明信片');
     walker.halt(); keys.clear(); stick = gaze = null; $('stick').hidden = true; walkTo = 0; speech = null; stage = 'free'; document.body.dataset.stage = 'free';
     $('btnBack').classList.remove('show'); show('tip', false); if (quiet) return;
     $('btnSave').classList.add('show'); show('card', true); later(() => { if (stage === 'free') show('enter', true); }, 2600);
   }
   function speak(text, at, sec) { speech = { text, at, t: sec }; $('say').textContent = text; }
+  /* ---------- 在雪上写字 ---------- */
+  function startPen() {
+    if (stage !== 'walk' || walkK < .8 || pen) return;
+    const m = walker.me; if (m.air) return;
+    if (walker.surf(m.p[0], m.p[2]).ice) { tip('冰上写不住字，去雪地里写吧'); return; }
+    // 朝哪边写：从现在看的方向找起，挑一块又平又空的雪
+    let best = null;
+    for (const a of [0, .5, -.5, 1, -1, 1.6, -1.6, 2.3, -2.3, 3.1]) {
+      const y = look.y + a, f = [Math.sin(y), Math.cos(y)], c = [m.p[0] + f[0] * 1.75 - f[1] * .5, m.p[2] + f[1] * 1.75 + f[0] * .5]; let bad = Math.abs(a) * .5;
+      for (let i = -2; i <= 2; i++) for (let j = -1; j <= 1; j++) { const x = c[0] - f[1] * i * 1.1 + f[0] * j * 1.3, z = c[1] + f[0] * i * 1.1 + f[1] * j * 1.3, s = walker.surf(x, z); if (s.ice) bad += 2.5; bad += Math.abs(s.y - m.p[1]) * .5; if (Math.hypot(x, z + 1) < 4.0 || Math.hypot(x - W.fire[0], z - W.fire[2]) < 1.2 || W.boxes.some((h) => Math.hypot(x - h.x, z - h.z) < 2.6) || walker.men.some((q) => Math.hypot(x - q.p[0], z - q.p[2]) < .9)) bad += 3; }
+      for (const t of W.pineList) if (Math.hypot(t.x - c[0], t.z - c[1]) < t.r + 1.6) bad += 4;
+      if (!best || bad < best.bad) best = { bad, y, c };
+    }
+    if (best.bad > 26) { tip('这里太挤了，换一块空的雪地吧'); return; }
+    walker.halt(); keys.clear(); stick = gaze = null; $('stick').hidden = true; look.y = best.y;
+    penC = [best.c[0], walker.surf(best.c[0], best.c[1]).y, best.c[1]]; pads.open(penC[0], penC[2]); pen = { id: null, r: .045, d: 0 };
+    m.pen = penC.slice(); document.body.dataset.pen = '1'; penState(); tip(coarse ? '用手指在雪上写' : '按住鼠标，在雪上写', 4500);
+  }
+  function endPen() { if (!pen) return; penLift(); pen = null; walker.me.pen = null; walker.me.turn = undefined; pads.close(); delete document.body.dataset.pen; look.p = .62; look.idle = -2.5; show('tip', false); keepsake(); }
+  const penState = () => { $('penUndo').disabled = $('penClear').disabled = !pads.count; };
+  function penPoint(x, y) { // 视线和雪面的交点
+    const d = rayAt(x, y); let h = penC[1], p = penC; if (d[1] > -.05) return null;
+    for (let i = 0; i < 7; i++) { p = M.add(cam.p, d, (h - cam.p[1]) / d[1]); h = walker.surf(p[0], p[2]).y; }
+    if (Math.max(Math.abs(p[0] - penC[0]), Math.abs(p[2] - penC[2])) > pads.half * .93 || walker.surf(p[0], p[2]).ice) return null; return [p[0], h, p[2]];
+  }
+  function penDown(e) {
+    if (pen.id !== null || penK < .85) return; const p = penPoint(e.clientX, e.clientY); if (!p) return;
+    pen.id = e.pointerId; pen.a = pen.b = p; pen.t = e.timeStamp; pen.r = .054; walker.me.pen = p; pads.begin(p[0], p[2], .056); walker.scratch(p); Sound.fx('write'); penState(); show('tip', false);
+  }
+  function penMove(e) {
+    const list = e.getCoalescedEvents ? e.getCoalescedEvents() : []; for (const q of list.length ? list : [e]) {
+      const p = penPoint(q.clientX, q.clientY); if (!p) continue; const l = Math.hypot(p[0] - pen.b[0], p[2] - pen.b[2]); if (l < .014) continue;
+      const v = l / Math.max(.004, (q.timeStamp - pen.t) / 1000); pen.t = q.timeStamp; const r0 = pen.r; pen.r += (lerp(.055, .036, clamp(v / 9, 0, 1)) - pen.r) * .3; // 写得快，笔画就细一点
+      // 相邻两个中点之间走一段二次曲线，折线就圆顺了
+      const A = M.mix(pen.a, pen.b, .5), B = M.mix(pen.b, p, .5), n = clamp(Math.ceil(l / .035), 1, 10);
+      for (let i = 1; i <= n; i++) { const t = i / n, w = M.mix(M.mix(A, pen.b, t), M.mix(pen.b, B, t), t); pads.to(w[0], w[2], lerp(r0, pen.r, t)); }
+      pen.a = pen.b; pen.b = p; walker.me.pen = p; walker.scratch(p); if ((pen.d += l) > .16) { pen.d = 0; Sound.fx('write'); }
+    }
+  }
+  function penLift() { if (!pen || pen.id === null) return; pads.to(pen.b[0], pen.b[2], pen.r * .9); pads.end(); pen.id = null; penState(); keepsake(); }
+  const onClick = (id, f) => $(id).addEventListener('click', (e) => { e.currentTarget.blur(); f(); });
+  const penUndo = () => { if (pen && pen.id === null && pads.undo()) { Sound.fx('write'); penState(); keepsake(); } };
+  onClick('penUndo', penUndo); onClick('penClear', () => { if (pads.clear()) { Sound.fx('roll'); penState(); keepsake(); } }); onClick('penDone', endPen);
+  function makeSnowman() { if (stage !== 'walk' || walkK < .8) return; endPen(); const t = walker.build(); if (t) tip(t, 5000); }
+  onClick('btnWrite', startPen); onClick('btnMan', makeSnowman);
+
   function walkDown(e) {
+    if (pen) { penDown(e); try { canvas.setPointerCapture(e.pointerId); } catch (x) { /* 合成事件没有指针 */ } return; }
     const touch = e.pointerType === 'touch';
     if (touch && !stick && e.clientX < vw * .45 && e.clientY > vh * .35) { stick = { id: e.pointerId, x: e.clientX, y: e.clientY, dx: 0, dy: 0, t: performance.now(), moved: 0 }; const s = $('stick'); s.hidden = false; s.style.transform = `translate(${e.clientX}px,${e.clientY}px)`; s.firstElementChild.style.transform = ''; }
     else if (!gaze) gaze = { id: e.pointerId, x: e.clientX, y: e.clientY, t: performance.now(), moved: 0 };
     try { canvas.setPointerCapture(e.pointerId); } catch (x) { /* 合成事件没有指针 */ }
   }
   function walkMove(e) {
+    if (pen) { if (e.pointerId === pen.id) penMove(e); return; }
     if (stick && e.pointerId === stick.id) {
       let dx = e.clientX - stick.x, dy = e.clientY - stick.y; const l = Math.hypot(dx, dy); stick.moved = Math.max(stick.moved, l); if (l > 52) { dx *= 52 / l; dy *= 52 / l; }
       stick.dx = dx / 52; stick.dy = dy / 52; $('stick').firstElementChild.style.transform = `translate(${dx}px,${dy}px)`;
@@ -457,16 +517,18 @@
     }
   }
   function walkUp(e) {
+    if (pen) { if (e.pointerId === pen.id) penLift(); return; }
     const g = stick && e.pointerId === stick.id ? stick : gaze && e.pointerId === gaze.id ? gaze : null; if (!g) return;
     if (g === stick) { stick = null; $('stick').hidden = true; } else gaze = null;
     if (e.type === 'pointerup' && stage === 'walk' && g.moved < 9 && performance.now() - g.t < 350) walker.throwAt(cam.p, rayAt(e.clientX, e.clientY));
   }
   function valley(dt) {
     const on = stage === 'walk' && walkK > .55; let x = 0, y = 0;
-    if (on) { if (keys.has('f')) y++; if (keys.has('b')) y--; if (keys.has('r')) x++; if (keys.has('l')) x--; const l = Math.hypot(x, y); if (l > 1) { x /= l; y /= l; } if (stick) { x = stick.dx; y = -stick.dy; } }
+    if (on && !(knows & 8) && walker.me.ice > .9) { knows |= 8; tip(coarse ? '松手会一直滑，往回推是急停，跳起来会转身' : '松开按键会一直滑，反方向是急停，空格是转身跳', 6500); }
+    if (on && !pen) { if (keys.has('f')) y++; if (keys.has('b')) y--; if (keys.has('r')) x++; if (keys.has('l')) x--; const l = Math.hypot(x, y); if (l > 1) { x /= l; y /= l; } if (stick) { x = stick.dx; y = -stick.dy; } }
     const s = Math.sin(look.y), c = Math.cos(look.y), m = walker.me;
     walker.update(dt, { x: s * y - c * x, z: c * y + s * x, run: keys.has('run') || (stick && Math.hypot(x, y) > .92), jump: on && wantJump, on }); wantJump = false;
-    look.idle += dt; const sp = Math.hypot(...m.v);
+    look.idle += dt; const sp = Math.hypot(...m.v); if (pen) { if (speech && (speech.t -= dt) < 0) speech = null; return; }
     if (on && look.idle > 1.2 && sp > .8 && !gaze) { let d = (m.yaw - look.y) % TAU; if (d > Math.PI) d -= TAU; if (d < -Math.PI) d += TAU; if (Math.abs(d) < 2.5) look.y += d * (1 - Math.exp(-dt * .9)); }
     if (m.goLie && look.idle > .4) look.p += (1.12 - look.p) * (1 - Math.exp(-dt * 1.6)); else if (on && sp > 1 && look.idle > 1.2) look.p += (.20 - look.p) * (1 - Math.exp(-dt * .7));
     if (speech && (speech.t -= dt) < 0) speech = null;
@@ -478,9 +540,9 @@
     el.classList.toggle('on', !!v);
   };
   function labels() {
-    const w = stage === 'walk' && walkK > .6, calmStage = stage === 'free' && !freezeTo && !closeTo && closeup < .1, m = walker.me, f = walker.pal, a = w && walker.action, up = (b) => [b.p[0], b.p[1] + lerp(1.52, .75, b.lie), b.p[2]];
+    const w = stage === 'walk' && walkK > .6, calmStage = stage === 'free' && !freezeTo && !closeTo && closeup < .1, m = walker.me, f = walker.pal, a = w && walker.action, up = (b) => [b.p[0], b.p[1] + lerp(1.60, .75, b.lie), b.p[2]];
     const mine = speech && w, near = f && Math.hypot(f.p[0] - cam.p[0], f.p[2] - cam.p[2]) < 24;
-    pin('nameMe', up(m), (w && !(mine && speech.at()[0] === m.p[0])) || (calmStage && walkK === 0)); pin('nameFrom', f && up(f), f && w && near && !(mine && Math.abs(speech.at()[0] - f.p[0]) < .01));
+    pin('nameMe', up(m), (w && !pen && !(mine && speech.at()[0] === m.p[0])) || (calmStage && walkK === 0)); pin('nameFrom', f && up(f), f && w && near && !(mine && Math.abs(speech.at()[0] - f.p[0]) < .01));
     pin('say', speech && speech.at(), mine);
     const act = $('act'); if (a && act.dataset.t !== a.text) { act.dataset.t = a.text; act.lastElementChild.textContent = a.text; }
     if (document.body.classList.contains('touch')) act.classList.toggle('on', !!a); else pin('act', a && M.add(a.p, [0, mine ? .62 : a.p[1] > m.p[1] + 1.6 ? .32 : .1, 0]), !!a);
@@ -499,15 +561,22 @@
   $('drop').addEventListener('click', () => { Sound.start(); if (stage === 'done') go('fall'); });
   $('btnMusic').addEventListener('click', () => { const v = Sound.toggle(); $('btnMusic').classList.toggle('off', !v); $('btnMusic').setAttribute('aria-label', v ? '关闭声音' : '打开声音'); });
   $('btnAgain').addEventListener('click', restart);
-  $('btnSave').addEventListener('click', poster);
+  onClick('btnSave', () => (stage === 'walk' ? snap() : poster()));
   $('shotClose').addEventListener('click', () => { $('shot').hidden = true; });
   $('shot').addEventListener('click', (e) => { if (e.target === $('shot')) $('shot').hidden = true; });
   addEventListener('keydown', (e) => {
+    if (pen && $('shot').hidden) {
+      if ((e.ctrlKey || e.metaKey) && e.code === 'KeyZ') { e.preventDefault(); penUndo(); return; }
+      if (['Escape', 'KeyQ', 'Enter'].includes(e.code) && !e.repeat && !e.ctrlKey && !e.metaKey) { e.preventDefault(); endPen(); return; }
+      if (KEY[e.code] && KEY[e.code] !== 'run' && pen.id === null) endPen(); // 抬脚就走
+    }
     if ($('shot').hidden && (stage === 'walk' || stage === 'free') && !e.ctrlKey && !e.metaKey && !e.altKey) {
       if (KEY[e.code]) { e.preventDefault(); keys.add(KEY[e.code]); if (stage === 'free' && KEY[e.code] !== 'run') enterValley(); return; }
       if (stage === 'walk') {
         if (e.code === 'Space') { e.preventDefault(); if (!e.repeat) wantJump = true; return; }
         if ((e.code === 'KeyE' || e.code === 'Enter') && !e.repeat) { e.preventDefault(); walker.act(); return; }
+        if (e.code === 'KeyQ' && !e.repeat) { startPen(); return; }
+        if (e.code === 'KeyR' && !e.repeat) { makeSnowman(); return; }
         if (e.code === 'KeyF' && !e.repeat) { const m = walker.me; walker.throwAt(M.add(m.p, [0, 1.3, 0]), M.norm([Math.sin(look.y), -.06, Math.cos(look.y)])); return; }
         if (e.code === 'Escape') { leaveValley(); return; }
       }
@@ -540,6 +609,14 @@
     const url = c.toDataURL('image/jpeg', .93); $('shotImg').src = url; $('shotDl').href = url; $('shotDl').download = `${who}的雪.jpg`; $('shot').hidden = false;
   }
 
+  /* 在雪谷里拍一张：就是眼前这一幕 */
+  function snap() {
+    render(); const c = document.createElement('canvas'); c.width = canvas.width; c.height = canvas.height; const x = c.getContext('2d'); x.drawImage(canvas, 0, 0);
+    const s = Math.max(15, Math.min(c.width, c.height) * .026); x.font = `400 ${s}px ${FONT}`; x.textAlign = 'right'; x.shadowColor = 'rgba(3,7,18,.9)'; x.shadowBlur = s * .5; x.fillStyle = 'rgba(255,228,184,.92)';
+    x.fillText([name && `${name}的雪谷`, '2026 冬'].filter(Boolean).join('　'), c.width - s * 1.3, c.height - s * 1.3);
+    keys.clear(); Sound.fx('pop'); const url = c.toDataURL('image/jpeg', .93); $('shotImg').src = url; $('shotDl').href = url; $('shotDl').download = `${who}的雪谷.jpg`; $('shot').hidden = false;
+  }
+
   /* ---------- 主循环 ---------- */
   let acc = 0, cnt = 0, lost = false;
   canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); lost = true; });
@@ -556,7 +633,7 @@
 
   /* 调试 / 截图用：停住主循环，跳到任意时刻 */
   window.__card = {
-    fast(dt) { update(dt); placeHero(camera(dt)); }, walker, keys, look: (v) => Object.assign(look, v), enter: enterValley, leave: leaveValley, project,
+    fast(dt) { update(dt); placeHero(camera(dt)); }, walker, pads, keys, startPen, endPen, makeSnowman, snap, pen: () => pen, penAt: () => penC, look: (v) => Object.assign(look, v), enter: enterValley, leave: leaveValley, project,
     ready: () => !!iceTex && atlasReady, G, step, go, poster, tap, setClose, firework,
     seek(s, t, o) { window.__hold = true; ({ freezeTo: freezeTo = freezeTo, yaw = yaw, zoom = zoom } = o || {}); zoomTo = zoom; if (!['title', 'grow'].includes(s)) grow = 1; else grow = .018; if (['greet', 'free'].includes(s)) { wave = waveTo = 1.4; star = 1; } go(s); const n = Math.max(1, Math.round(t * 30)); for (let i = 0; i < n; i++) { if (wantResize) resize(); update(1 / 30); placeHero(camera(1 / 30)); } for (let i = 0; i < 24; i++) render(); gl.finish(); },
     bench(n) { const a = performance.now(); for (let i = 0; i < n; i++) { step(1 / 60); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4)); } return (performance.now() - a) / n; },

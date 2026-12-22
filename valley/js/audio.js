@@ -104,7 +104,12 @@
     fx(n) {
       if (!ok()) return; const t = ac.currentTime, r = Math.random;
       if (n === 'step') { noise(t, .10, .10 + r() * .04, 2600 + r() * 900, 500, r() * .2 - .1); noise(t + .045, .09, .06, 1500, 300, 0); }
-      else if (n === 'skate') noise(t, .34, .045, 6500, 1600, r() * .3 - .15);
+      else if (n === 'skate') { noise(t, .46, .042, 7200, 1500, r() * .3 - .15); noise(t + .05, .22, .022, 2600, 700, 0); }
+      else if (n === 'brake') { noise(t, .75, .11, 8200, 1300, 0); noise(t, .5, .08, 2400, 300, 0); }
+      else if (n === 'write') noise(t, .13, .030 + r() * .02, 3400 + r() * 1600, 1100, r() * .3 - .15);
+      else if (n === 'roll') { noise(t, .26, .075, 1500 + r() * 500, 240, r() * .2 - .1); noise(t + .09, .16, .035, 3600, 900, 0); }
+      else if (n === 'pat') for (const d of [0, .13, .24]) noise(t + d, .09, .16 - d * .3, 1500 + r() * 400, 220, 0);
+      else if (n === 'pop') { noise(t, .06, .10, 2200, 500, 0); bell(79 + Math.floor(r() * 3) * 5, t + .02, .07, 0, 1); }
       else if (n === 'ice') { noise(t, .16, .14, 3000, 400, 0); bell(89, t, .02, 0, .5); }
       else if (n === 'jump') noise(t, .14, .05, 900, 2200, 0);
       else if (n === 'throw') noise(t, .18, .05, 1200, 3200, 0);

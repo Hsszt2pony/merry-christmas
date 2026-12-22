@@ -135,6 +135,13 @@ void main(){
   S.groundV = `layout(location=0) in vec3 p; layout(location=1) in vec3 n; uniform mat4 uVP; out vec3 P,N;
 void main(){ P=p; N=n; gl_Position=uVP*vec4(p,1.); }`;
   S.groundF = SCENE + `in vec3 P,N; out vec4 o; uniform sampler2D uShadow; uniform float uClip; uniform float uShadowR;
+uniform sampler2D uPadT; uniform vec4 uPad[4]; uniform float uPx;
+vec2 pad(vec2 w,float lod){ // x 压下去多深，y 两边堆起来多高
+  vec2 r=vec2(0);
+  for(int i=0;i<4;i++) if(uPad[i].w>.5){ vec2 q=(w-uPad[i].xy)/uPad[i].z; if(max(abs(q.x),abs(q.y))<.985) r=max(r,textureLod(uPadT,(q*.5+.5+vec2(float(i&1),float(i>>1)))*.5,lod).rg); }
+  return r;
+}
+float dig(vec2 h){ return h.y*(1.-h.x)*.022-h.x*.060; }
 void main(){
   if(uClip>.5&&P.y<0.) discard;
   float dist=length(P-uCam);
@@ -147,7 +154,15 @@ void main(){
   vec2 su=P.xz/uShadowR*.5+.5; vec4 sm=texture(uShadow,su);
   float edge=step(abs(P.x),uShadowR)*step(abs(P.z),uShadowR);
   float sh=mix(1.,sm.r,edge), ao=mix(1.,sm.g,edge);
-  vec3 L=lightAt(P,n,sh);
+  float cut=0.;
+  if(uClip<.5&&dist<60.){
+    float lod=max(0.,log2(dist*uPx*1.4/.009)), d=.011*exp2(lod); vec2 h=pad(P.xz,lod);
+    float hx=dig(pad(P.xz+vec2(d,0.),lod))-dig(pad(P.xz-vec2(d,0.),lod)), hz=dig(pad(P.xz+vec2(0.,d),lod))-dig(pad(P.xz-vec2(0.,d),lod));
+    n=normalize(n-vec3(hx,0.,hz)/(2.*d)*1.15); cut=h.x;
+    // 沟沿挡住月光：朝月亮的方向看一眼有没有更高的雪
+    vec2 m=normalize(uMoon.xz); float h0=dig(h),o1=dig(pad(P.xz+m*.05,lod))-h0-.014,o2=dig(pad(P.xz+m*.11,lod))-h0-.032; sh*=1.-.85*smoothstep(0.,.016,max(o1,o2));
+  }
+  vec3 L=lightAt(P,n,sh)*mix(1.,.50,cut*cut);
   // 远山：陡处露岩
   float rock=smoothstep(.80,.60,n.y+.16*(fbm(P.xz*.09)-.5))*far;
   vec3 alb=mix(vec3(.80,.86,.95),vec3(.10,.115,.15),rock);
@@ -157,11 +172,19 @@ void main(){
     vec3 V=normalize(uCam-P); vec2 g=P.xz*26.; vec2 id=floor(g); vec3 h=h31(h21(id)*917.);
     vec3 gn=normalize(n+(h-.5)*1.5); vec3 H=normalize(V+uMoon);
     float s=pow(max(dot(gn,H),0.),220.)*sh*.8;
-    vec3 T=normalize(vec3(0.,5.,-1.)-P); s+=pow(max(dot(gn,normalize(V+T)),0.),160.)*uTreeL.y*.7;
+    vec3 T=normalize(vec3(0.,5.,-1.)-P); s+=pow(max(dot(gn,normalize(V+T)),0.),160.)*uTreeL.y*.7; s*=1.-cut*.8;
     vec2 r=fract(g)-.5; c+=vec3(1.,.96,.9)*s*smoothstep(mix(.20,.42,smoothstep(4.,16.,dist)),.06,length(r))*3.2*smoothstep(46.,10.,dist)*mix(.30,1.,smoothstep(3.,14.,dist));
   }
   o=vec4(fog(c,P),1.);
 }`;
+
+  /* 一段笔画：两端圆头的凹槽，外侧挤出一道雪棱。用取最大值的混合，笔画交叉处自然连通 */
+  S.stampV = `layout(location=0) in vec2 c; layout(location=1) in vec4 a; layout(location=2) in vec2 b; uniform vec3 uPadC; out vec2 W; flat out vec4 S; flat out vec2 R;
+void main(){ vec2 d=a.zw-a.xy; float l=length(d); d=l>1e-5?d/l:vec2(1.,0.); float m=max(b.x,b.y)*2.2+.02; W=(a.xy+a.zw)*.5+d*c.x*(l*.5+m)+vec2(-d.y,d.x)*c.y*m; S=a; R=b; gl_Position=vec4((W-uPadC.xy)/uPadC.z,0.,1.); }`;
+  S.stampF = NOISE + `in vec2 W; flat in vec4 S; flat in vec2 R; out vec4 o;
+void main(){ vec2 e=S.zw-S.xy; float k=clamp(dot(W-S.xy,e)/max(dot(e,e),1e-8),0.,1.); float r=mix(R.x,R.y,k), n=vn(W*34.), n2=vn(W*90.+7.);
+  float d=length(W-S.xy-e*k)/r+(n-.5)*.24+(n2-.5)*.12; float dep=smoothstep(1.06,.52,d)*(.90+.10*n2); float rim=smoothstep(.88,1.18,d)*smoothstep(1.95,1.25,d)*(.35+.65*n);
+  o=vec4(dep,rim,0.,1.); }`;
 
   /* ---------- 冰湖：倒影 + 裂纹 + 浮雪 ---------- */
   S.lakeV = `layout(location=0) in vec2 a; uniform mat4 uVP; out vec3 P; void main(){ P=vec3(a.x,0.,a.y); gl_Position=uVP*vec4(P,1.); }`;
@@ -230,9 +253,9 @@ void main(){
 }`;
 
   /* ---------- 小人 ---------- */
-  S.charV = `layout(location=0) in vec3 p; layout(location=1) in vec3 n; layout(location=2) in vec2 k; uniform mat4 uVP; uniform mat4 uB[8];
+  S.charV = `layout(location=0) in vec3 p; layout(location=1) in vec3 n; layout(location=2) in vec2 k; uniform mat4 uVP; uniform mat4 uB[15];
 out vec3 P,N,Q; flat out int mt; void main(){ mat4 m=uB[int(k.x+.5)]; Q=p; P=(m*vec4(p,1.)).xyz; N=mat3(m)*n; mt=int(k.y+.5); gl_Position=m[3][3]<.5?vec4(2,2,2,1):uVP*vec4(P,1.); }`;
-  S.charF = SCENE + `in vec3 P,N,Q; flat in int mt; out vec4 o; uniform float uClip,uBlink; uniform vec3 uK[9];
+  S.charF = SCENE + `in vec3 P,N,Q; flat in int mt; out vec4 o; uniform float uClip,uBlink; uniform vec3 uK[14];
 void main(){
   if(uClip>.5&&P.y<0.) discard;
   vec3 n=normalize(N),V=normalize(uCam-P); vec3 alb=uK[mt]; float fz=0.;
@@ -247,10 +270,19 @@ void main(){
     alb=mix(alb,vec3(.30,.06,.05),mouth*.85); alb=mix(alb,vec3(.018,.012,.014),eye); alb=mix(alb,vec3(.050,.028,.020),hair); fz=eye*gl*(1.-hair);
   } else if(mt==2){ float a=atan(Q.x,Q.z); alb*=.80+.28*smoothstep(-.4,.5,sin(a*26.))*step(.001,length(Q.xz)); alb*=.92+.16*vn(vec2(a*20.,Q.y*90.)); }
   else if(mt==3){ float f=vn(Q.xy*95.)*.5+vn(Q.zy*120.)*.5; alb*=.78+.35*f; n=normalize(n+(f-.5)*.6); }
+  else if(mt==10){ // 滚出来的雪：表面一粒一粒，留着手拍过的坑
+    vec3 e=vec3(.045,0.,0.); 
+#define SN(q) (vn((q).xy*5.+3.)+vn((q).yz*5.+7.)+vn((q).zx*5.)+.16*(vn((q).xy*19.)+vn((q).yz*19.+5.)+vn((q).zx*19.+9.)))
+    float h=SN(Q); vec3 g=vec3(SN(Q+e.xyy),SN(Q+e.yxy),SN(Q+e.yyx))-h; n=normalize(n-(g-Q*dot(g,Q))*1.05); alb*=.84+.14*h/1.74;
+  }
+  else if(mt==9){ alb*=.7+.6*vn(vec2(Q.y*60.,Q.x*30.)); }
+  else if(mt==11){ alb*=.82+.25*smoothstep(.3,.6,vn(vec2(Q.z*16.,2.))); }
   else if(mt==0){ alb*=.90+.18*vn(vec2(atan(Q.x,Q.z)*40.,Q.y*130.)); }
   vec3 L=lightAt(P,n,1.)+vec3(.020,.026,.040); float rim=pow(1.-max(dot(n,V),0.),3.);
   vec3 c=alb*L*1.12+rim*(skyBase(reflect(-V,n))*1.4+uAurCol*.05)*(mt==3?1.4:.8)+alb*L*rim*.5;
   if(mt==7) c+=vec3(1.,.6,.25)*.35*pow(max(dot(n,V),0.),3.)*uK[7];
+  if(mt==13||mt==12) c+=(skyBase(reflect(-V,n))*2.+vec3(.9,.95,1.)*pow(max(dot(reflect(-V,n),uMoon),0.),40.)*.8)*(mt==13?.8:.25);
+  if(mt==10){ vec3 h=h31(h21(floor(Q.xy*30.)+floor(Q.z*30.)*7.)*917.); c+=vec3(1.,.97,.92)*pow(max(dot(normalize(n+(h-.5)*1.5),normalize(V+uMoon)),0.),260.)*.7; }
   c+=vec3(1.)*fz*.9;
   o=vec4(fog(c,P),1.);
 }`;
@@ -261,8 +293,8 @@ out vec3 P,F,S; out vec2 q; flat out vec3 N; flat out vec2 K; void main(){
   vec3 f=vec3(sin(a.w),0.,cos(a.w)); f=normalize(f-n*dot(f,n)); vec3 s=cross(n,f); q=c; N=n; F=f; S=s; K=vec2(b.x,b.w);
   P=a.xyz+s*c.x*b.y+f*c.y*b.z+n*.012; gl_Position=uVP*vec4(P,1.);
   // 雪面起伏不平，贴片会陷进去：只把深度往镜头方向挪一点，位置不变
-  float k=b.x<.5?.09:b.x<1.5?.05:b.x<2.5?.38:.16; vec4 z=uVP*vec4(P+normalize(uCam-P)*k,1.); gl_Position.z=z.z/z.w*gl_Position.w; }`;
-  S.markF = SCENE + `in vec3 P,F,S; in vec2 q; flat in vec3 N; flat in vec2 K; out vec4 o;
+  float k=b.x<.5?.09:b.x<1.5?.05:b.x<2.5?.38:b.x<4.5?.16:.22; vec4 z=uVP*vec4(P+normalize(uCam-P)*k,1.); gl_Position.z=z.z/z.w*gl_Position.w; }`;
+  S.markF = SCENE + `in vec3 P,F,S; in vec2 q; flat in vec3 N; flat in vec2 K; out vec4 o; uniform sampler2D uShadow; uniform float uShadowR;
 float el(vec2 p,vec2 c,vec2 r){ return length((p-c)/r); }
 float fan(vec2 p,vec2 c,float a0,float a1,float r){ p-=c; float l=length(p),a=atan(p.x,p.y); return max(l/r,1.+max(a0-a,a-a1)*l*3.5); }
 float shape(vec2 p){ // <1 为踩下去的部分
@@ -272,12 +304,15 @@ float shape(vec2 p){ // <1 为踩下去的部分
   float d=min(el(p,vec2(0.,.52),vec2(.17,.17)),el(p,vec2(0.,.06),vec2(.19,.36)));
   d=min(d,fan(p,vec2(.10,.30),1.57-.75*g,1.57+.62*g,.62)); return min(d,fan(p,vec2(.05,-.18),2.55-.18*g,3.05,.72));
 }
-float H(vec2 p){ float d=shape(p); return -smoothstep(1.12,.80,d)+.20*smoothstep(1.02,1.14,d)*smoothstep(1.42,1.14,d); }
+float H(vec2 p){ float d=K.x>4.5?abs(p.x)*1.5+(vn(P.xz*9.)-.5)*.22:shape(p); return -smoothstep(1.12,.80,d)+.20*smoothstep(1.02,1.14,d)*smoothstep(1.42,1.14,d); }
 void main(){
-  if(K.x>3.5){ float r=length(q); o=vec4(0.,0.,0.,K.y*smoothstep(1.,.1,r)); return; }
+  vec3 sm=texture(uShadow,P.xz/uShadowR*.5+.5).rgb;
+  if(K.x>3.5&&K.x<4.5){ float r=length(q); o=vec4(0.,0.,0.,K.y*smoothstep(1.,.1,r)); return; }
   if(K.x>.5&&K.x<1.5){ float e=smoothstep(1.,.2,abs(q.x)); vec3 L=lightAt(P,N,1.); float a=e*.55*K.y; o=vec4(fog(vec3(.75,.88,1.)*L,P)*a,a); return; }
-  float e=.05,h=H(q); vec2 g=vec2(H(q+vec2(e,0.))-h,H(q+vec2(0.,e))-h)/e; float dep=K.x>2.5?-.10:K.x>1.5?.11:.17;
-  vec3 n=normalize(N-(S*g.x+F*g.y)*dep*1.5); vec3 L=lightAt(P,n,1.);
+  float e=.05,h=H(q); vec2 g=vec2(H(q+vec2(e,0.))-h,H(q+vec2(0.,e))-h)/e; float dep=K.x>4.5?.13:K.x>2.5?-.10:K.x>1.5?.11:.17;
+  float fb=(vn(P.xz*22.)-.5)*(K.x>4.5?.35:0.);
+  vec3 n=normalize(N-(S*(g.x+fb)+F*g.y)*dep*1.5); vec3 L=lightAt(P,n,sm.r)*mix(.45,1.,sm.g);
+  if(K.x>4.5){ float d=abs(q.x)*1.5+(vn(P.xz*9.)-.5)*.22, a=smoothstep(1.45,1.15,d)*smoothstep(1.,.45,abs(q.y)); vec3 c=vec3(.80,.86,.95)*L*mix(1.,.74,smoothstep(1.1,.7,d)); o=vec4(fog(c,P)*a,a); return; }
   float d=shape(q); float a=smoothstep(1.45,1.12,d)*(K.x>1.5?K.y:1.); float in_=smoothstep(1.1,.85,d);
   vec3 c=vec3(.80,.86,.95)*L*mix(1.,K.x>2.5?1.05:.50,in_); o=vec4(fog(c,P)*a,a);
 }`;

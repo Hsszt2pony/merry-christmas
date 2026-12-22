@@ -106,3 +106,22 @@ body.touch[data-stage="walk"] #jump { display: grid; place-items: center; positi
 #jump svg { width: 26px; height: 26px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
 body.touch[data-stage="walk"] #act { display: flex; left: auto; top: auto; right: calc(20px + env(safe-area-inset-right)); bottom: calc(116px + env(safe-area-inset-bottom)); transform: none !important; padding: 14px 20px; font-size: 18px; color: #1c1508; background: var(--warm); border-radius: 26px; }
 .touch #act kbd { display: none; }
+
+/* 写字、堆雪人 */
+#craft, #penbar { position: fixed; z-index: 3; display: flex; opacity: 0; pointer-events: none; transition: opacity .6s; }
+#craft { left: calc(14px + env(safe-area-inset-left)); top: calc(14px + env(safe-area-inset-top)); gap: 8px; }
+#craft button { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 8px 14px; font-size: 16px; letter-spacing: .08em; color: #fff; background: rgba(8, 14, 30, .55); }
+#craft button:hover { background: rgba(8, 14, 30, .85); color: var(--warm); }
+#craft svg { width: 21px; height: 21px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+#craft kbd { font: 14px ui-monospace, Consolas, monospace; color: var(--warm); }
+.touch #craft kbd { display: none; }
+#penbar { left: 50%; transform: translateX(-50%); bottom: calc(26px + env(safe-area-inset-bottom)); gap: 8px; }
+#penbar button { min-height: 48px; padding: 10px 20px; font-size: 17px; letter-spacing: .1em; white-space: nowrap; color: #fff; background: rgba(8, 14, 30, .72); }
+#penbar button:disabled { opacity: .4; cursor: default; }
+#penbar #penDone { color: #1c1508; background: var(--warm); }
+body[data-stage="walk"]:not([data-pen]) #craft, body[data-pen] #penbar { opacity: 1; pointer-events: auto; }
+body[data-pen] #gl { cursor: crosshair; }
+body[data-pen] #tip { bottom: calc(96px + env(safe-area-inset-bottom)); }
+body.touch[data-pen][data-stage="walk"] #jump, body[data-pen] #act { display: none; }
+/* 窄屏：右上角还有一排图标，两个按钮竖着放 */
+@media (max-width: 560px) { #craft { flex-direction: column; } #craft button { padding: 8px 12px; } #penbar button { padding: 10px 16px; } }
